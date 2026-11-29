@@ -29,6 +29,22 @@ sudo docker exec astral-crypto-paper python -m astral_stock_agent.crypto.worker 
 - 원장 손상·예상 외 오류 시 거래 중단 + Telegram 경고 1회. 자동 복구/재전송 없음.
   저장소를 지우거나 `prepare-crypto.sh`를 다시 실행하지 않는다.
 
+### 0-1. 코드 갱신과 Binance Spot TESTNET 점검 (가상 자금)
+
+```bash
+cd /root/astral-stock-agent && git fetch origin main && git checkout --detach origin/main
+sudo nohup deploy/ncloud/crypto/update-image.sh > /root/crypto-update.log 2>&1 &
+sudo deploy/ncloud/crypto/testnet.sh setup
+sudo nano /etc/astral-crypto/testnet.env
+sudo deploy/ncloud/crypto/testnet.sh check
+sudo deploy/ncloud/crypto/testnet.sh smoke
+```
+
+- `update-image.sh`는 이미지 재빌드·유닛 갱신·PAPER 재시작만 하며 저장소/설정은 건드리지 않는다.
+- testnet.env에는 testnet.binance.vision에서 만든 **Testnet 전용** HMAC 키만 넣는다(실계좌 키 금지).
+- smoke는 BTCUSDT 약 20 USDT 시장가 매수 후 같은 수량 매도. 불명확 결과는 `unknown`으로 남고
+  `testnet.sh reconcile`로 거래소 조회 대조 전까지 신규 주문이 차단된다. Testnet은 월 1회쯤 초기화된다.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.

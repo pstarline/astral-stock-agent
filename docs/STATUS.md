@@ -1,5 +1,18 @@
 # 개발 상태 — 2026-11-29 (한국 시간)
 
+## 최신 실행 — Binance Spot TESTNET 주문 어댑터 (2026-11-29)
+
+- 공식 문서 확인: testnet REST https://testnet.binance.vision/api, HMAC/RSA/Ed25519, recvWindow 기본5000
+  (최대60000), 5XX·타임아웃·-1007은 실행 상태 불명, newClientOrderId는 이전 주문 체결 후 재사용 허용
+  (거래소가 중복을 막지 않음), testnet 월1회쯤 무통보 초기화.
+- binance_signed: testnet 호스트만 허용(실거래 호스트 거부), HMAC 서명, 오류 종류 분류(rejected/unknown/
+  not_found/rate_limited/auth), 키·서명·URL 비노출. testnet_orders: 전송 전 의도 영속 기록,
+  불명확→unknown, 미해결 주문 존재 시 신규 주문 차단, 조회 대조(체결 시 수수료 myTrades 보강),
+  not_found는 요청 시각+120초 경과 후에만 not_placed, 중복 client id 거부, 종결 상태 불변.
+  testnet_cli/testnet.sh: setup·check·smoke(약20USDT 매수→매도)·reconcile. update-image.sh 추가.
+- 이 클라우드에서 testnet은 HTTP451이라 실제 연동은 사용자 서버 실행으로만 검증 가능. 미검증.
+- 미완료: Worker의 testnet 모드 통합(원장↔거래소 잔고 대조·긴급정지), 지정가/취소 경로 실측.
+
 ## 최신 실행 — Binance PAPER 서버 배포 확인 (2026-11-29, 사용자 Termius 출력)
 
 - 사용자 승인: 초기 Paper 설정(BTC·ETH, sma50 v1, 가상 10000 USDT, 일일손실 5% 진입차단,
