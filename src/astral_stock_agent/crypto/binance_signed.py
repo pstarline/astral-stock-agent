@@ -1,6 +1,8 @@
-"""Signed Binance Spot REST client — TESTNET ONLY.
+"""Signed Binance Spot REST client — VIRTUAL-FUNDS ENVIRONMENTS ONLY.
 
-Only hosts in ``TESTNET_HOSTS`` are accepted; a live host is refused here on
+Only the official Spot Testnet (testnet.binance.vision, keys from that site)
+and Spot Demo Mode (demo-api.binance.com, keys from demo.binance.com; prices
+similar to live) are accepted. A live host is refused here on
 purpose (live trading needs a separate, explicitly approved change). HMAC-SHA256
 over the urlencoded parameters, key in ``X-MBX-APIKEY`` (official docs).
 
@@ -21,7 +23,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-TESTNET_HOSTS = ("https://testnet.binance.vision",)
+TEST_ENVIRONMENTS = {"testnet": "https://testnet.binance.vision",
+                     "demo": "https://demo-api.binance.com"}
+TESTNET_HOSTS = tuple(TEST_ENVIRONMENTS.values())
 RECV_WINDOW_MS = 5000
 MAX_BODY = 2 * 1024 * 1024
 AUTH_CODES = {-1002, -1022, -2014, -2015}
@@ -56,7 +60,7 @@ class SignedClient:
     def __init__(self, base_url, api_key, api_secret, *, opener=None, clock_ms=None,
                  timeout=10):
         if base_url not in TESTNET_HOSTS:
-            raise ValueError("only the official spot testnet host is allowed")
+            raise ValueError("only official spot testnet/demo hosts are allowed")
         if not (isinstance(api_key, str) and isinstance(api_secret, str)
                 and 16 <= len(api_key) <= 256 and 16 <= len(api_secret) <= 256):
             raise ValueError("testnet API key/secret missing or malformed")

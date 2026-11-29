@@ -11,6 +11,9 @@
   not_found는 요청 시각+120초 경과 후에만 not_placed, 중복 client id 거부, 종결 상태 불변.
   testnet_cli/testnet.sh: setup·check·smoke(약20USDT 매수→매도)·reconcile. update-image.sh 추가.
 - 이 클라우드에서 testnet은 HTTP451이라 실제 연동은 사용자 서버 실행으로만 검증 가능. 미검증.
+- 서버 check 결과 401/-2015(키 형식 64/64자 정상) → 키 발급 환경 불일치 가능성. 공식 Demo Mode
+  (demo-api.binance.com, demo.binance.com 키, 실시장 유사 가격)를 BINANCE_TEST_ENV=demo로 추가,
+  원장을 한 환경에 고정(교차 조회로 not_placed 오판 방지).
 - 미완료: Worker의 testnet 모드 통합(원장↔거래소 잔고 대조·긴급정지), 지정가/취소 경로 실측.
 
 ## 최신 실행 — Binance PAPER 서버 배포 확인 (2026-11-29, 사용자 Termius 출력)

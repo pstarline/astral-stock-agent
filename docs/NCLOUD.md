@@ -41,7 +41,9 @@ sudo deploy/ncloud/crypto/testnet.sh smoke
 ```
 
 - `update-image.sh`는 이미지 재빌드·유닛 갱신·PAPER 재시작만 하며 저장소/설정은 건드리지 않는다.
-- testnet.env에는 testnet.binance.vision에서 만든 **Testnet 전용** HMAC 키만 넣는다(실계좌 키 금지).
+- testnet.env에는 가상 자금 환경 키만 넣는다(실계좌 키 금지). `BINANCE_TEST_ENV=testnet`은
+  testnet.binance.vision HMAC 키, `BINANCE_TEST_ENV=demo`는 demo.binance.com(Demo Trading) 키.
+  원장은 처음 쓴 환경에 고정되며 다른 환경은 별도 원장이 필요하다. 401/-2015는 키·환경 불일치다.
 - smoke는 BTCUSDT 약 20 USDT 시장가 매수 후 같은 수량 매도. 불명확 결과는 `unknown`으로 남고
   `testnet.sh reconcile`로 거래소 조회 대조 전까지 신규 주문이 차단된다. Testnet은 월 1회쯤 초기화된다.
 

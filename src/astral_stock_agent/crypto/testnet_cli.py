@@ -5,7 +5,8 @@
     python -m astral_stock_agent.crypto.testnet_cli smoke --symbol BTCUSDT --quote 20 --confirm-testnet
     python -m astral_stock_agent.crypto.testnet_cli reconcile
 
-Env: BINANCE_TESTNET_API_KEY, BINANCE_TESTNET_API_SECRET (testnet keys only),
+Env: BINANCE_TEST_ENV=testnet|demo (default testnet), BINANCE_TESTNET_API_KEY,
+BINANCE_TESTNET_API_SECRET (keys of that virtual-funds environment only),
 CRYPTO_TESTNET_ROOT (default /var/lib/astral-crypto-testnet, mode 0700).
 Output never contains keys, signatures or raw responses.
 """
@@ -17,7 +18,7 @@ import sys
 import time
 
 from .binance_data import PublicClient
-from .binance_signed import TESTNET_HOSTS, OrderAPIError, SignedClient
+from .binance_signed import TEST_ENVIRONMENTS, OrderAPIError, SignedClient
 from .testnet_orders import Blocked, OrderLedger, TestnetExecutor, balances
 
 DEFAULT_ROOT = "/var/lib/astral-crypto-testnet"
@@ -28,15 +29,23 @@ def _clock():
     return int(time.time() * 1000)
 
 
+def _environment(environ):
+    name = environ.get("BINANCE_TEST_ENV", "testnet")
+    if name not in TEST_ENVIRONMENTS:
+        raise ValueError("BINANCE_TEST_ENV must be testnet or demo")
+    return name
+
+
 def _client(environ, opener=None, clock=_clock):
-    return SignedClient(TESTNET_HOSTS[0], environ.get("BINANCE_TESTNET_API_KEY", ""),
+    return SignedClient(TEST_ENVIRONMENTS[_environment(environ)], environ.get("BINANCE_TESTNET_API_KEY", ""),
                         environ.get("BINANCE_TESTNET_API_SECRET", ""), opener=opener,
                         clock_ms=clock)
 
 
 def _ledger(environ, create=False):
     root = environ.get("CRYPTO_TESTNET_ROOT", DEFAULT_ROOT)
-    return OrderLedger(os.path.join(root, "testnet_orders.sqlite"), create=create)
+    ledger = OrderLedger(os.path.join(root, "testnet_orders.sqlite"), create=create)
+    return ledger.bind_environment(_environment(environ))
 
 
 def _summary(row):
@@ -56,9 +65,9 @@ def check(environ, *, opener=None, public=None):
     client = _client(environ, opener)
     account = client.account()
     held = balances(account)
-    market = public or PublicClient(TESTNET_HOSTS[0])
+    market = public or PublicClient(TEST_ENVIRONMENTS[_environment(environ)])
     skew = market.server_time() - _clock()
-    return {"can_trade": account.get("canTrade"), "account_type": account.get("accountType"),
+    return {"environment": _environment(environ), "can_trade": account.get("canTrade"), "account_type": account.get("accountType"),
             "clock_skew_ms": skew, "usdt": str(held.get("USDT", 0)),
             "btc": str(held.get("BTC", 0)), "eth": str(held.get("ETH", 0)),
             "unresolved_orders": len(_ledger(environ).unresolved())}
@@ -68,7 +77,7 @@ def smoke(environ, symbol, quote, *, opener=None, public=None, clock=_clock):
     quote = Decimal(quote)
     if not 0 < quote <= MAX_SMOKE_QUOTE:
         raise ValueError("smoke quote must be in (0, 100] USDT")
-    market = public or PublicClient(TESTNET_HOSTS[0])
+    market = public or PublicClient(TEST_ENVIRONMENTS[_environment(environ)])
     rules = market.symbol_rules(symbol)
     if rules.quote_asset != "USDT":
         raise ValueError("USDT pairs only")
@@ -97,6 +106,7 @@ def smoke(environ, symbol, quote, *, opener=None, public=None, clock=_clock):
     after = balances(client.account())
     for asset in (rules.base_asset, "USDT"):
         result[f"{asset}_change"] = str(after.get(asset, Decimal(0)) - before.get(asset, Decimal(0)))
+    result["environment"] = _environment(environ)
     result["unresolved_orders"] = len(executor.ledger.unresolved())
     return result
 

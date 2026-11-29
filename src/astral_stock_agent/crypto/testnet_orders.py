@@ -68,6 +68,19 @@ class OrderLedger:
         if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
             raise LedgerError("private 0600 ledger file required")
 
+    def bind_environment(self, environment):
+        """Pin this ledger to one exchange environment. Querying orders of one
+        environment on another would wrongly conclude 'not placed'."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute("INSERT OR IGNORE INTO meta VALUES ('environment', ?)", (environment,))
+            bound = db.execute("SELECT value FROM meta WHERE key='environment'").fetchone()[0]
+            db.execute("COMMIT")
+        if bound != environment:
+            raise LedgerError(f"ledger is bound to {bound}; use a separate ledger for {environment}")
+        return self
+
     def _db(self):
         db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=10,
                              isolation_level=None)
