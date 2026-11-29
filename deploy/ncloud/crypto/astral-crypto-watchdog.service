@@ -1,0 +1,14 @@
+[Unit]
+Description=Independent read-only watchdog for the Binance crypto workers
+Requires=docker.service
+After=docker.service network-online.target
+ConditionPathExists=/etc/astral-crypto/crypto.env
+
+[Service]
+Type=oneshot
+UMask=0077
+# Worker storage is mounted READ-ONLY; only the watchdog's own outbox is writable.
+ExecStart=/usr/bin/docker run --rm --pull=never --name astral-crypto-watchdog --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001 --memory=128m --tmpfs=/tmp:rw,noexec,nosuid,size=8m --log-driver=none --env-file=/etc/astral-crypto/crypto.env --mount=type=bind,src=/var/lib/astral-crypto,dst=/var/lib/astral-crypto,readonly --mount=type=bind,src=/var/lib/astral-crypto-tn,dst=/var/lib/astral-crypto-tn,readonly --mount=type=bind,src=/var/lib/astral-crypto-watchdog,dst=/var/lib/astral-crypto-watchdog astral-crypto:reviewed python -m astral_stock_agent.crypto.watchdog --state /var/lib/astral-crypto-watchdog --target paper=/var/lib/astral-crypto --target testnet=/var/lib/astral-crypto-tn
+TimeoutStartSec=120
+StandardOutput=journal
+StandardError=journal

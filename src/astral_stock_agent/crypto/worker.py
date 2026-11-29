@@ -321,6 +321,13 @@ class PaperWorker:
 
 # -- entry points --------------------------------------------------------------
 
+def write_health(root, ts_ms, state):
+    """Atomic heartbeat for the independent watchdog (tmp file + rename)."""
+    tmp = Path(root) / "health.json.tmp"
+    tmp.write_text(canonical({"ts_ms": ts_ms, "status": state}))
+    os.replace(tmp, Path(root) / "health.json")
+
+
 def load_config(environ, prefix="CRYPTO_"):
     if environ.get(prefix + "CONFIG_FILE"):
         raw = Path(environ[prefix + "CONFIG_FILE"]).read_text()
@@ -417,8 +424,7 @@ def main(argv=None, environ=None):
             print(json.dumps(result, sort_keys=True), flush=True)
             previous = result
         try:
-            (Path(root) / "health.json").write_text(canonical(
-                {"ts_ms": worker.clock_ms(), "status": result.get("status")}))
+            write_health(root, worker.clock_ms(), result.get("status"))
         except OSError:
             pass
         stop.wait(60)

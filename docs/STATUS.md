@@ -1,5 +1,14 @@
 # 개발 상태 — 2026-11-29 (한국 시간)
 
+## 최신 실행 — 독립 감시기 (2026-11-29)
+
+- 서버 사용자 출력: TESTNET Worker 기동(첫 구간 skipped_late, 원장 검증, Telegram 수신), 재부팅 후
+  astral-crypto-paper·astral-crypto-testnet 모두 자동 active(사용자 확인). swap 재부팅 지속은 미확인.
+- watchdog: systemd 타이머 10분, Worker 저장소 읽기 전용 마운트. health.json 10분 정지/없음, halted,
+  처리 시한(+10분) 후 현재 구간 미기록, order_unresolved, Outbox unknown/sending, KILL, 읽기 불가 →
+  항목·UTC일당 1회 경고(자체 Outbox). health.json은 임시파일+rename 원자 기록으로 변경.
+- 한계: 같은 서버·Docker에서 동작하므로 서버/도커 전체 정지는 감지 못함 → 정기 보고 미수신이 최종 신호.
+
 ## 최신 실행 — TESTNET Worker 통합 (2026-11-29)
 
 - 서버 사용자 출력: testnet.binance.vision HMAC 키로 check 성공(can_trade, 시계오차 -70ms), smoke
