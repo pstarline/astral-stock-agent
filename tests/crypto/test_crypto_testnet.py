@@ -195,3 +195,19 @@ def test_balances_and_cli_guards(tmp_path):
     assert testnet_cli.main(["smoke"], env) == 2  # needs --confirm-testnet
     with pytest.raises(ValueError):
         testnet_cli.smoke(env, "BTCUSDT", "1000")
+
+
+def test_demo_host_allowed_and_ledger_bound_to_one_environment(tmp_path):
+    SignedClient("https://demo-api.binance.com", KEY, SECRET)
+    d = tmp_path / "b"
+    d.mkdir(mode=0o700)
+    OrderLedger(d / "o.sqlite", create=True).bind_environment("demo")
+    assert OrderLedger(d / "o.sqlite").bind_environment("demo")
+    with pytest.raises(LedgerError):
+        OrderLedger(d / "o.sqlite").bind_environment("testnet")
+    env = {"CRYPTO_TESTNET_ROOT": str(d), "BINANCE_TEST_ENV": "live"}
+    with pytest.raises(ValueError):
+        testnet_cli._client(env)
+    assert testnet_cli._client({**env, "BINANCE_TEST_ENV": "demo", "BINANCE_TESTNET_API_KEY": KEY,
+                                "BINANCE_TESTNET_API_SECRET": SECRET}).base_url == \
+        "https://demo-api.binance.com"
