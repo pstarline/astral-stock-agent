@@ -34,8 +34,8 @@ def validate_spec(spec):
         if key == "vol_target":
             if not (type(value) in (int, float) and 0 < value <= 5):
                 raise ValueError("vol_target must be in (0, 5]")
-        elif type(value) is not int or not 2 <= value <= 1000:
-            raise ValueError(f"{key} must be an int in [2, 1000]")
+        elif type(value) is not int or not 2 <= value <= 2000:
+            raise ValueError(f"{key} must be an int in [2, 2000]")
     if ("vol_target" in params) != ("vol_window" in params):
         raise ValueError("vol_target and vol_window go together")
     if type(spec["version"]) is not int or spec["version"] < 1:
@@ -106,15 +106,22 @@ def decide(spec, bars, interval):
     return [None if x is None else Decimal(str(round(x, 2))) for x in raw]
 
 
-def default_candidates():
-    """Small, fixed, pre-declared research grid (not optimized)."""
+def default_candidates(interval="1d"):
+    """Small, fixed, pre-declared research grid (not optimized).
+
+    Windows are declared in DAYS and converted to bars, so a 4h candidate
+    looks back over the same calendar span as its daily twin; ids stay the same.
+    """
+    k = 86_400_000 // INTERVAL_MS[interval]
     specs = [{"id": "buy_hold", "version": 1, "rule": "buy_hold", "params": {}}]
     for w in (50, 100, 200):
-        specs.append({"id": f"sma{w}", "version": 1, "rule": "sma_trend", "params": {"window": w}})
+        specs.append({"id": f"sma{w}", "version": 1, "rule": "sma_trend",
+                      "params": {"window": w * k}})
     for lb in (30, 90):
-        specs.append({"id": f"tsmom{lb}", "version": 1, "rule": "tsmom", "params": {"lookback": lb}})
+        specs.append({"id": f"tsmom{lb}", "version": 1, "rule": "tsmom",
+                      "params": {"lookback": lb * k}})
     specs.append({"id": "donchian20_10", "version": 1, "rule": "donchian",
-                  "params": {"entry": 20, "exit": 10}})
+                  "params": {"entry": 20 * k, "exit": 10 * k}})
     specs.append({"id": "sma100_vt60", "version": 1, "rule": "sma_trend",
-                  "params": {"window": 100, "vol_target": 0.6, "vol_window": 30}})
+                  "params": {"window": 100 * k, "vol_target": 0.6, "vol_window": 30 * k}})
     return specs

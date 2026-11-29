@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 from .backtest import CostModel, run_backtest, split_ms
-from .binance_data import Bar, PublicClient, fetch_bars, validate_bars
+from .binance_data import Bar, PublicClient, clean_bars, fetch_bars
 from .risk import RESEARCH_LIMITS
 from .strategies import default_candidates
 
@@ -30,11 +30,13 @@ def load_bars(client, symbol, interval, start_ms, server_ms, cache=None):
             bars = [Bar(r[0], r[1], *(Decimal(x) for x in r[2:8]), r[8]) for r in rows]
             if bars and bars[0].open_time <= start_ms:
                 tail = fetch_bars(client, symbol, interval, start_ms=bars[-1].open_time + 1,
-                                  server_time_ms=server_ms) if bars[-1].close_time < server_ms else []
-                bars = validate_bars([b for b in bars if b.close_time < server_ms] + tail, interval)
+                                  server_time_ms=server_ms, strict=False) \
+                    if bars[-1].close_time < server_ms else []
+                bars = clean_bars([b for b in bars if b.close_time < server_ms] + tail, interval)[0]
                 _save(path, bars)
                 return [b for b in bars if b.open_time >= start_ms]
-    bars = fetch_bars(client, symbol, interval, start_ms=start_ms, server_time_ms=server_ms)
+    bars = fetch_bars(client, symbol, interval, start_ms=start_ms, server_time_ms=server_ms,
+                      strict=False)  # research: maintenance bars dropped, see clean_bars
     if cache:
         Path(cache).mkdir(parents=True, exist_ok=True)
         _save(_cache_path(cache, symbol, interval), bars)

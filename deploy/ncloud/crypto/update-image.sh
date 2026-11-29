@@ -1,6 +1,6 @@
 #!/bin/bash
 # Rebuild astral-crypto:reviewed from the current clean checkout and restart the
-# PAPER worker. Storage, config and env files are never touched.
+# running crypto workers. Storage, config and env files are never touched.
 set -eu
 umask 077
 [ "$(id -u)" -eq 0 ] || { echo 'Run with sudo.' >&2; exit 2; }
@@ -14,5 +14,7 @@ fi
 docker build --pull -f "$source_root/deploy/ncloud/Dockerfile" -t astral-crypto:reviewed "$source_root"
 install -m 0644 "$source_root/deploy/ncloud/crypto/astral-crypto-paper.service" /etc/systemd/system/astral-crypto-paper.service
 systemctl daemon-reload
-if systemctl is-active --quiet astral-crypto-paper; then systemctl restart astral-crypto-paper; fi
+for unit in astral-crypto-paper astral-crypto-testnet; do
+  if systemctl is-active --quiet "$unit"; then systemctl restart "$unit"; fi
+done
 echo "Image rebuilt from $(git -C "$source_root" rev-parse --short HEAD)."
