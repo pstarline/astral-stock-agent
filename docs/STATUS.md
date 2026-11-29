@@ -1,5 +1,20 @@
 # 개발 상태 — 2026-11-29 (한국 시간)
 
+## 최신 실행 — Binance PAPER 서버 배포 확인 (2026-11-29, 사용자 Termius 출력)
+
+- 사용자 승인: 초기 Paper 설정(BTC·ETH, sma50 v1, 가상 10000 USDT, 일일손실 5% 진입차단,
+  낙폭 35% 정리 래치 — 실거래 한도 아님), 미국 주식 Worker 정지, 이전 AI 예약 종료(사용자 수행).
+  Binance 계정 인증 완료(사용자 진술). 실계좌 연결·실주문·위험 한도 승인은 아니다.
+- 서버: 한국 IP에서 data-api.binance.vision 응답 확인. checkout ddb98ed, 첫 설치는 SSH 끊김으로
+  이미지 빌드 중 중단(생성물 없음 확인) → nohup 재실행 성공. swap 1GB 활성 확인.
+- astral-paper(미국 주식): systemctl stop → exit 137(halted 대기 중 강제종료, 기록 I/O 없음),
+  inactive/disabled. /var/lib/astral 무수정.
+- astral-crypto-paper: enable --now, 첫 tick 2026-11-29 00:00 UTC 구간 skipped_late(시작 지연,
+  체결 0), 원장 체인 검증 통과, Outbox sent 1, 사용자 Telegram 수신 확인.
+- 발견: 유닛의 StartLimitIntervalSec가 [Service]에 있어 무시됨 → [Unit]으로 이동(이 PR).
+  서버 사본은 기본 재시작 한도로 동작 중이며 기능 영향 없음.
+- 미검증: 다음 구간(11/30 09:00 KST) 실제 판단·가상 체결, 연속 일일 보고, 재부팅 후 자동 복구.
+
 ## 최신 실행 — Binance 전환: 현물 PAPER MVP (branch work/binance-spot-paper-mvp)
 
 - 인수인계 확인: main 97fb34f, 열린 PR97(①, 관측 재현), 이슈98(11/23 미국 주식 Worker halted·

@@ -4,6 +4,9 @@ Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/astral-crypto/crypto.env
+# Restart limits belong in [Unit] on systemd >= 230 (Ubuntu 24.04 warns otherwise).
+StartLimitIntervalSec=3600
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -16,8 +19,6 @@ ExecStop=/usr/bin/docker stop --time=25 astral-crypto-paper
 TimeoutStopSec=40
 Restart=on-failure
 RestartSec=60
-StartLimitIntervalSec=3600
-StartLimitBurst=5
 StandardOutput=journal
 StandardError=journal
 
