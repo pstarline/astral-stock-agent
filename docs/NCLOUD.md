@@ -59,6 +59,17 @@ sudo docker exec astral-crypto-testnet python -m astral_stock_agent.crypto.worke
 - 포트폴리오는 거래소 확인 체결로만 계산. 거래소 잔고가 원장 보유·현금보다 적으면(초기화 등) 정지+경고.
 - 불명확 주문은 매분 조회 대조, 확인 전 신규 주문 차단. 긴급 정지: `sudo touch /var/lib/astral-crypto-tn/KILL`.
 
+### 0-3. 독립 감시기 (10분마다, 읽기 전용)
+
+```bash
+sudo deploy/ncloud/crypto/watchdog-setup.sh
+sudo systemctl enable --now astral-crypto-watchdog.timer
+systemctl list-timers astral-crypto-watchdog.timer --no-pager
+```
+
+동작 신호 10분 이상 정지·halted·처리 시한 후 구간 미기록·전송 불명확 보고·긴급 정지·원장 읽기 불가를
+항목별 하루 1회 Telegram 경고. Worker 저장소는 읽기 전용 마운트, 재시작·주문·복구 없음.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.
