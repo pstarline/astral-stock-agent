@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the market scan daily at 00:10 UTC (09:10 KST), after the workers
+
+[Timer]
+OnCalendar=*-*-* 00:10:00 UTC
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

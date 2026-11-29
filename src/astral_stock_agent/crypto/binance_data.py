@@ -254,6 +254,33 @@ class PublicClient:
             raise BinanceDataError("validation", "crossed or empty book")
         return bid, ask
 
+    def ticker_24h_all(self):
+        """All symbols' rolling 24h stats (one request, weight 80)."""
+        data = self._get("/api/v3/ticker/24hr")
+        if not isinstance(data, list):
+            raise BinanceDataError("format", "ticker/24hr shape")
+        return data
+
+    def book_ticker_all(self):
+        data = self._get("/api/v3/ticker/bookTicker")
+        if not isinstance(data, list):
+            raise BinanceDataError("format", "bookTicker shape")
+        return data
+
+    def exchange_info_many(self, symbols):
+        """exchangeInfo for a list of symbols (chunks of 50). The full listing
+        is ~18 MB, so callers pre-filter by volume first."""
+        out = []
+        symbols = sorted(set(symbols))
+        for i in range(0, len(symbols), 50):
+            chunk = symbols[i:i + 50]
+            data = self._get("/api/v3/exchangeInfo",
+                             {"symbols": json.dumps(chunk, separators=(",", ":"))})
+            if not isinstance(data, dict) or not isinstance(data.get("symbols"), list):
+                raise BinanceDataError("format", "exchangeInfo shape")
+            out.extend(data["symbols"])
+        return out
+
     def klines(self, symbol, interval, *, start_ms=None, end_ms=None, limit=KLINE_LIMIT):
         if interval not in INTERVAL_MS:
             raise BinanceDataError("validation", "unsupported interval")

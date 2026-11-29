@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily Binance market overview and liquidity screen (public data, no orders)
+Requires=docker.service
+After=docker.service network-online.target
+ConditionPathExists=/etc/astral-crypto/crypto.env
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/docker run --rm --pull=never --name astral-crypto-market --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001 --memory=256m --tmpfs=/tmp:rw,noexec,nosuid,size=16m --log-driver=none --env-file=/etc/astral-crypto/crypto.env --mount=type=bind,src=/var/lib/astral-crypto-market,dst=/var/lib/astral-crypto-market astral-crypto:reviewed python -m astral_stock_agent.crypto.market_scan --state /var/lib/astral-crypto-market
+TimeoutStartSec=300
+StandardOutput=journal
+StandardError=journal

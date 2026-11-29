@@ -1,5 +1,15 @@
 # 개발 상태 — 2026-11-29 (한국 시간)
 
+## 최신 실행 — 역할④ 일일 시장 분석 (2026-11-29)
+
+- 서버 사용자 출력: limit-smoke 성공 — 53568.85에 0.00037 BTC 지정가 NEW, openOrders 포함, USDT 잠김
+  19.8204745(=수량×가격), 취소 CANCELED·체결0, 잠김/총액 변화 0, 미해결 0. 네 서비스 active.
+- market_scan: BTC·ETH 1/7/30일 수익·200일선 대비·30일 연환산 변동성·국면, USDT 현물 후보(24h 거래대금
+  ≥10M, 스프레드 ≤10bp, 상장 ≥365일, 스테이블·레버리지 토큰 제외). 거래대금 선필터 후 exchangeInfo를
+  50개씩 조회(전체 응답 18MB). 하루 1회 write-once JSON + Telegram 1건, 주문·전략 변경 권한 없음.
+- 실측(작업공간): BTC·ETH 모두 하락 국면(200일선 대비 -17%/-22%), 후보 10개. 뉴스/거시 분석은 유료·승인
+  필요로 제외.
+
 ## 최신 실행 — Testnet 지정가·취소 경로 (2026-11-29)
 
 - executor: submit_limit(GTC/IOC/FOK, 미체결 open도 신규 주문 차단), cancel(응답의 origClientOrderId로

@@ -83,6 +83,17 @@ sudo docker exec astral-crypto-paper-tsmom30 python -m astral_stock_agent.crypto
 저장소 `/var/lib/astral-crypto-tsmom30`, 설정 `/etc/astral-crypto/paper-tsmom30-config.json`. 설치 스크립트가
 감시기 유닛도 갱신해 이 계정을 함께 감시한다. 운영 전략(sma50) 교체가 아니라 비교용 병행 운영이다.
 
+### 0-5. 일일 시장 분석 (역할④, 09:10 KST, 공개 데이터·주문 없음)
+
+```bash
+cd /root/astral-stock-agent && sudo deploy/ncloud/crypto/market-setup.sh
+sudo systemctl enable --now astral-crypto-market.timer
+sudo systemctl start astral-crypto-market.service; sudo journalctl -u astral-crypto-market -n 3 --no-pager
+```
+
+BTC·ETH 수익률·200일선 대비·30일 변동성·국면과 유동성 후보(거래대금·스프레드·상장 기간 필터)를
+보고하고 `/var/lib/astral-crypto-market/scan-날짜.json`에 하루 1회 기록. 후보는 자동 편입 대상이 아니다.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.
