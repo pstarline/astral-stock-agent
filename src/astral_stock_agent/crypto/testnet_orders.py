@@ -97,6 +97,17 @@ class OrderLedger:
                               "('intent','open','unknown') ORDER BY sent_ms").fetchall()
         return [dict(client_id=r[0], symbol=r[1], state=r[2], sent_ms=r[3]) for r in rows]
 
+    def all_orders(self):
+        with self._db() as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute("SELECT * FROM orders ORDER BY sent_ms, client_id").fetchall()
+        return [dict(r) for r in rows]
+
+    def count_prefix(self, prefix):
+        with self._db() as db:
+            return db.execute("SELECT COUNT(*) FROM orders WHERE substr(client_id, 1, ?) = ?",
+                              (len(prefix), prefix)).fetchone()[0]
+
     def get(self, client_id):
         with self._db() as db:
             db.row_factory = sqlite3.Row

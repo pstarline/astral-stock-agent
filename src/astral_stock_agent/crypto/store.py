@@ -20,7 +20,7 @@ SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE steps (
   step_ms INTEGER PRIMARY KEY, status TEXT NOT NULL CHECK(status IN
-    ('traded','no_trade','skipped_late','risk_halt')),
+    ('traded','no_trade','skipped_late','risk_halt','order_unresolved')),
   recorded_ms INTEGER NOT NULL, record TEXT NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL UNIQUE);
 CREATE TABLE fills (step_ms INTEGER NOT NULL, seq INTEGER NOT NULL, fill TEXT NOT NULL,

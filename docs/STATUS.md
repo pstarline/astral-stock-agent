@@ -1,5 +1,17 @@
 # 개발 상태 — 2026-11-29 (한국 시간)
 
+## 최신 실행 — TESTNET Worker 통합 (2026-11-29)
+
+- 서버 사용자 출력: testnet.binance.vision HMAC 키로 check 성공(can_trade, 시계오차 -70ms), smoke
+  BTCUSDT 0.00033 시장가 매수·매도 FILLED, USDT 변화 -0.0000033 = 매수·매도 금액 차, 미해결 0.
+  Testnet 수수료 0(실거래 0.1%와 다름 — Paper/백테스트 비용 모형은 유지).
+- TestnetWorker: PAPER와 같은 신호(실시장 공개 시세)·위험 게이트, 주문은 Testnet 실주문.
+  포트폴리오=원장의 거래소 확인 체결 fold(예산 initial_cash) → 늦게 확인된 체결도 정확히 1회 반영.
+  매 구간 대조 선행·불명확 시 order_unresolved(신규 주문 없음)·매분 재조회, 잔고<원장 시 정지+경고,
+  긴급정지 파일 적용, PAPER/TESTNET 설정·저장소·플래그(--testnet) 교차 사용 거부.
+- 배포: astral-crypto-testnet 유닛(별도 /var/lib/astral-crypto-tn), testnet.sh worker-setup.
+- 미검증: 서버 연속 운영, 부분 체결/지정가/취소 실측, 실제 통신 장애 시 대조 실측.
+
 ## 최신 실행 — Binance Spot TESTNET 주문 어댑터 (2026-11-29)
 
 - 공식 문서 확인: testnet REST https://testnet.binance.vision/api, HMAC/RSA/Ed25519, recvWindow 기본5000

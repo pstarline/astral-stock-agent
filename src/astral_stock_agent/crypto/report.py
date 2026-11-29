@@ -4,7 +4,12 @@ from decimal import Decimal
 
 KST = timezone(timedelta(hours=9), "KST")
 STATUS_KO = {"traded": "가상 체결 있음", "no_trade": "변경 없음",
-             "skipped_late": "지연으로 이번 구간 거래 생략", "risk_halt": "긴급 정지 중"}
+             "skipped_late": "지연으로 이번 구간 거래 생략", "risk_halt": "긴급 정지 중",
+             "order_unresolved": "불명확 주문 대조 중 — 신규 주문 차단"}
+MODE_TITLE = {"paper": "모의매매 · Binance 현물 · PAPER",
+              "testnet": "Testnet 실주문 검증 · Binance 현물 · TESTNET(가상 자금)"}
+FOOTER = {"paper": "※ 가상 자금 모의매매입니다. 실제 주문·체결·수익이 아닙니다.",
+          "testnet": "※ Binance Testnet 가상 자금 주문입니다. 실제 자금·수익이 아닙니다."}
 
 
 def kst(ms):
@@ -34,7 +39,7 @@ def render_step(record, *, initial_cash, day_realized, base_assets, alerts=()):
     peak = Decimal(record["peak_equity"])
     dd = 1 - equity / peak if peak > 0 else Decimal(0)
     lines = [
-        f"[모의매매 · Binance 현물 · PAPER] {kst(record['step_ms'])}",
+        f"[{MODE_TITLE[record.get('mode', 'paper')]}] {kst(record['step_ms'])}",
         f"상태: {STATUS_KO[record['status']]}",
         f"전략: {record['strategy']['id']} v{record['strategy']['version']} "
         f"({record['strategy']['hash']})",
@@ -83,7 +88,10 @@ def render_step(record, *, initial_cash, day_realized, base_assets, alerts=()):
         lines.append("이번 가상 체결: 없음")
     for sym, reason in record.get("skipped", []):
         lines.append(f"- 주문 생략 {sym}: {reason}")
-    lines.append("미체결 주문: 없음 (Paper는 즉시 가상 체결)")
+    if record.get("mode", "paper") == "paper":
+        lines.append("미체결 주문: 없음 (Paper는 즉시 가상 체결)")
+    else:
+        lines.append("미해결 주문: " + (str(record.get("unresolved_orders", 0)) + "건"))
     risk = record["risk"]
     if risk["halted"]:
         risk_ko = "긴급 정지 — 모든 신규 주문 중단"
@@ -97,10 +105,10 @@ def render_step(record, *, initial_cash, day_realized, base_assets, alerts=()):
     for reason in risk["reasons"][:6]:
         lines.append(f"- {reason}")
     lines.append("오류·복구: " + ("; ".join(alerts) if alerts else "없음"))
-    lines += ["", "※ 가상 자금 모의매매입니다. 실제 주문·체결·수익이 아닙니다."]
+    lines += ["", FOOTER[record.get("mode", "paper")]]
     return "\n".join(lines)
 
 
-def render_alert(title, detail, *, now_ms):
-    return (f"[경고 · Binance 현물 PAPER] {kst(now_ms)}\n{title}\n{detail}\n"
+def render_alert(title, detail, *, now_ms, mode="paper"):
+    return (f"[경고 · Binance 현물 {mode.upper()}] {kst(now_ms)}\n{title}\n{detail}\n"
             "※ 실제 주문 권한 없음. 자동 재주문·재전송은 하지 않습니다.")
