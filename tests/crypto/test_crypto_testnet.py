@@ -211,3 +211,101 @@ def test_demo_host_allowed_and_ledger_bound_to_one_environment(tmp_path):
     assert testnet_cli._client({**env, "BINANCE_TEST_ENV": "demo", "BINANCE_TESTNET_API_KEY": KEY,
                                 "BINANCE_TESTNET_API_SECRET": SECRET}).base_url == \
         "https://demo-api.binance.com"
+
+
+class LimitExchange(FakeExchange):
+    def __init__(self):
+        super().__init__()
+        self.cancel_error = None
+        self.fill_before_cancel = False
+        self.usdt = {"free": D(10000), "locked": D(0)}
+
+    def new_limit_order(self, symbol, side, qty, price, client_id, tif, *, sent_ms):
+        order = {"symbol": symbol, "orderId": len(self.orders) + 1, "clientOrderId": client_id,
+                 "status": "NEW", "executedQty": "0", "cummulativeQuoteQty": "0", "fills": []}
+        self.orders[client_id] = order
+        self.usdt["free"] -= D(qty) * D(price)
+        self.usdt["locked"] += D(qty) * D(price)
+        return order
+
+    def open_orders(self, symbol):
+        return [o for o in self.orders.values() if o["status"] == "NEW"]
+
+    def account(self):
+        return {"balances": [{"asset": "USDT", "free": str(self.usdt["free"]),
+                              "locked": str(self.usdt["locked"])}]}
+
+    def cancel_order(self, symbol, client_id):
+        order = self.orders[client_id]
+        if self.fill_before_cancel:
+            order.update(status="FILLED", executedQty="0.1", cummulativeQuoteQty="10")
+            raise OrderAPIError("rejected", -2011, 400)
+        if self.cancel_error:
+            raise self.cancel_error
+        order["status"] = "CANCELED"
+        self.usdt["free"] += self.usdt["locked"]
+        self.usdt["locked"] = D(0)
+        return {**order, "clientOrderId": "cancel-req-id", "origClientOrderId": client_id}
+
+
+@pytest.fixture
+def limit_setup(tmp_path):
+    d = tmp_path / "l"
+    d.mkdir(mode=0o700)
+    clock = {"t": 10_000_000}
+    ex = LimitExchange()
+    return TestnetExecutor(ex, OrderLedger(d / "o.sqlite", create=True),
+                           clock_ms=lambda: clock["t"]), ex, d
+
+
+def test_resting_limit_blocks_until_cancelled(limit_setup):
+    executor, ex, _ = limit_setup
+    assert executor.submit_limit("BTCUSDT", "BUY", D("0.001"), D("50000"), "l-1") == "open"
+    with pytest.raises(Blocked):
+        executor.submit_market("BTCUSDT", "BUY", D("0.1"), "m-1")
+    # cancel response carries the cancel's own id in clientOrderId
+    assert executor.cancel("BTCUSDT", "l-1") == "canceled"
+    assert executor.ledger.get("l-1")["executed_qty"] == "0"
+    assert executor.submit_market("BTCUSDT", "BUY", D("0.1"), "m-1") == "filled"
+    with pytest.raises(ValueError):
+        executor.submit_limit("BTCUSDT", "BUY", D("0.001"), D("1"), "l-2", "DAY")
+
+
+def test_cancel_refused_because_already_filled_is_resolved_by_query(limit_setup):
+    executor, ex, _ = limit_setup
+    executor.submit_limit("BTCUSDT", "BUY", D("0.1"), D("100"), "l-1")
+    ex.fill_before_cancel = True
+    assert executor.cancel("BTCUSDT", "l-1") == "filled"
+    assert ex.trades_calls == 1  # fees fetched for the late fill
+
+
+def test_ambiguous_cancel_keeps_order_unresolved(limit_setup):
+    executor, ex, _ = limit_setup
+    executor.submit_limit("BTCUSDT", "BUY", D("0.001"), D("50000"), "l-1")
+    ex.cancel_error = OrderAPIError("unknown")
+    assert executor.cancel("BTCUSDT", "l-1") == "open"  # still NEW on the exchange
+    assert [r["client_id"] for r in executor.ledger.unresolved()] == ["l-1"]
+
+
+def test_limit_smoke_reports_lock_and_release(tmp_path):
+    from astral_stock_agent.crypto.binance_data import SymbolRules
+    d = tmp_path / "s"
+    d.mkdir(mode=0o700)
+    env = {"CRYPTO_TESTNET_ROOT": str(d)}
+    OrderLedger(d / "testnet_orders.sqlite", create=True)
+
+    class Public:
+        def symbol_rules(self, s):
+            return SymbolRules(s, "BTC", "USDT", "TRADING", True, D("0.01"), D("0.00001"),
+                               D("0.00001"), D(9000), D(5))
+
+        def book_ticker(self, s):
+            return D("60000"), D("60000.01")
+
+    out = testnet_cli.limit_smoke(env, "BTCUSDT", "20", client=LimitExchange(), public=Public(),
+                                  clock=lambda: 10_000_000)
+    assert out["limit_price"] == "54000" and out["placed"]["state"] == "open"
+    assert out["listed_in_open_orders"] is True and D(out["usdt_locked_while_open"]) > 0
+    assert out["after_cancel"]["state"] == "canceled"
+    assert D(out["usdt_total_change"]) == 0 and D(out["usdt_locked_change"]) == 0
+    assert out["unresolved_orders"] == 0

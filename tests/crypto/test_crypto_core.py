@@ -295,3 +295,11 @@ def test_exit_ignores_unsellable_dust_silently():
     pf = SpotPortfolio("USDT", D(0), {"BTCUSDT": Position(D("0.000009"), D("0.5"))})
     intents, skipped = plan_rebalance(pf, {"BTCUSDT": D(0)}, {"BTCUSDT": D(50000)}, {"BTCUSDT": RULES})
     assert intents == [] and skipped == []
+
+
+def test_plain_never_uses_scientific_notation():
+    from astral_stock_agent.crypto.binance_data import plain
+    assert plain(RULES.floor_price(D("54000.009"))) == "54000"
+    assert plain(D("5.4E+4")) == "54000" and plain(D("1E+1")) == "10"
+    assert plain(D("0.00033000")) == "0.00033" and plain(D("0E-8")) == "0"
+    assert plain(D("1.10")) == "1.1"
