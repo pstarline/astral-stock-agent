@@ -242,6 +242,8 @@ def test_shipped_example_config_and_unit_are_paper_only():
     unit = (repo / "deploy" / "ncloud" / "crypto" / "astral-crypto-paper.service").read_text()
     assert "astral_stock_agent.crypto.worker run" in unit and "/var/lib/astral," not in unit
     assert "/var/lib/astral-crypto" in unit and "--memory=256m" in unit
+    unit_section = unit.split("[Service]")[0]
+    assert "StartLimitIntervalSec=3600" in unit_section and "StartLimitBurst=5" in unit_section
     env = (repo / "deploy" / "ncloud" / "crypto" / "crypto.env.example").read_text()
     assert "CRYPTO_PAPER_ENABLED=false" in env and "CRYPTO_REPORTING_ENABLED=false" in env
     assert "API_KEY" not in env and "SECRET" not in env
