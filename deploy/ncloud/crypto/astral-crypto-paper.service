@@ -1,0 +1,25 @@
+[Unit]
+Description=Binance spot PAPER worker (public prices, simulated funds; no API keys)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/astral-crypto/crypto.env
+
+[Service]
+Type=simple
+UMask=0077
+# Separate image, storage and name from the US-stock astral-paper service.
+# Steps are committed atomically and keyed by bar time, so a crash restart is
+# idempotent; missed bars are recorded as skipped, never filled retroactively.
+ExecStart=/usr/bin/docker run --rm --pull=never --name astral-crypto-paper --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001 --memory=256m --memory-swap=512m --tmpfs=/tmp:rw,noexec,nosuid,size=16m --log-driver=none --env-file=/etc/astral-crypto/crypto.env --mount=type=bind,src=/etc/astral-crypto/config.json,dst=/etc/astral-crypto/config.json,readonly --mount=type=bind,src=/var/lib/astral-crypto,dst=/var/lib/astral-crypto astral-crypto:reviewed python -m astral_stock_agent.crypto.worker run
+ExecStop=/usr/bin/docker stop --time=25 astral-crypto-paper
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=60
+StartLimitIntervalSec=3600
+StartLimitBurst=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

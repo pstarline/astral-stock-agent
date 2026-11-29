@@ -1,5 +1,34 @@
 # 네이버 클라우드: 모바일 설치와 운영 점검
 
+## 0. Binance 현물 PAPER Worker (2026-11-29, 기존 서버 재사용)
+
+기존 미국 주식 `astral-paper`·`/var/lib/astral`·`/etc/astral-paper`는 건드리지 않는다.
+새 Worker는 별도 이미지 `astral-crypto:reviewed`, 저장소 `/var/lib/astral-crypto`,
+서비스 `astral-crypto-paper`(메모리 256MB 제한)를 쓴다. Binance API 키는 필요 없다.
+main 병합 후 서버 Termius에서 1회:
+
+```bash
+curl -s https://data-api.binance.vision/api/v3/time
+cd /root/astral-stock-agent && git fetch origin main && git checkout --detach origin/main
+sudo deploy/ncloud/crypto/prepare-crypto.sh
+sudo nano /etc/astral-crypto/crypto.env
+```
+
+`crypto.env`에서 `CRYPTO_PAPER_ENABLED=true`, `CRYPTO_REPORTING_ENABLED=true`로 바꾸고
+Telegram 두 값은 기존 `/etc/astral-paper/paper.env`와 같은 값을 직접 입력한다(채팅 금지).
+
+```bash
+sudo systemctl enable --now astral-crypto-paper
+sudo journalctl -u astral-crypto-paper -n 20 --no-pager
+sudo docker exec astral-crypto-paper python -m astral_stock_agent.crypto.worker status
+```
+
+- 매일 00:00 UTC(09:00 KST) 봉 시작 약 2분 뒤 판단·가상 체결·보고. `enable`로 재부팅 후 자동 시작.
+- 30분 안에 처리 못 한 구간은 거래 없이 `skipped_late`로 기록·보고(소급 체결 없음).
+- 긴급 정지: `sudo touch /var/lib/astral-crypto/KILL` (삭제하면 해제).
+- 원장 손상·예상 외 오류 시 거래 중단 + Telegram 경고 1회. 자동 복구/재전송 없음.
+  저장소를 지우거나 `prepare-crypto.sh`를 다시 실행하지 않는다.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.

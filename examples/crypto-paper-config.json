@@ -1,0 +1,24 @@
+{
+  "mode": "paper",
+  "account_id": "paper-binance-spot-v1",
+  "symbols": ["BTCUSDT", "ETHUSDT"],
+  "interval": "1d",
+  "initial_cash": "10000",
+  "strategy": {"id": "sma50", "version": 1, "rule": "sma_trend", "params": {"window": 50}},
+  "risk": {
+    "label": "paper",
+    "max_asset_weight": "0.5",
+    "max_gross_exposure": "1",
+    "max_positions": 4,
+    "daily_loss_limit": "0.05",
+    "max_drawdown": "0.35",
+    "max_data_age_ms": 60000,
+    "max_spread_bps": 20,
+    "max_bar_move": "0.3"
+  },
+  "costs": {"fee_rate": "0.001", "slippage_bps": "5"},
+  "rebalance_band": "0.05",
+  "max_fill_delay_ms": 1800000,
+  "settle_ms": 120000,
+  "history_bars": 120
+}
