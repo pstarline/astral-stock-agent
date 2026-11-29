@@ -8,7 +8,7 @@ state=/var/lib/astral-crypto-watchdog
 for target in "$state" /etc/systemd/system/astral-crypto-watchdog.service /etc/systemd/system/astral-crypto-watchdog.timer; do
   if [ -e "$target" ]; then echo 'Watchdog already installed; do not re-initialize.' >&2; exit 2; fi
 done
-for need in /var/lib/astral-crypto /var/lib/astral-crypto-tn /etc/astral-crypto/crypto.env; do
+for need in /var/lib/astral-crypto /var/lib/astral-crypto-tn /var/lib/astral-crypto-tsmom30 /etc/astral-crypto/crypto.env; do
   [ -e "$need" ] || { echo "Missing $need; install the workers first." >&2; exit 2; }
 done
 install -d -m 0700 -o 10001 -g 10001 "$state"

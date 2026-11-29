@@ -14,7 +14,7 @@ fi
 docker build --pull -f "$source_root/deploy/ncloud/Dockerfile" -t astral-crypto:reviewed "$source_root"
 install -m 0644 "$source_root/deploy/ncloud/crypto/astral-crypto-paper.service" /etc/systemd/system/astral-crypto-paper.service
 systemctl daemon-reload
-for unit in astral-crypto-paper astral-crypto-testnet; do
+for unit in astral-crypto-paper astral-crypto-paper-tsmom30 astral-crypto-testnet; do
   if systemctl is-active --quiet "$unit"; then systemctl restart "$unit"; fi
 done
 echo "Image rebuilt from $(git -C "$source_root" rev-parse --short HEAD)."

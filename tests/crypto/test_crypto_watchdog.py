@@ -97,3 +97,7 @@ def test_shipped_watchdog_unit_mounts_workers_read_only():
     assert "Type=oneshot" in unit and "crypto.watchdog" in unit
     timer = (repo / "deploy" / "ncloud" / "crypto" / "astral-crypto-watchdog.timer").read_text()
     assert "OnUnitActiveSec=10min" in timer
+
+
+def test_watchdog_knows_second_paper_account(state, worker_root):
+    assert main(["--state", str(state), "--target", f"paper_tsmom30={worker_root}"], {}) == 0

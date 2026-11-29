@@ -247,3 +247,22 @@ def test_shipped_example_config_and_unit_are_paper_only():
     env = (repo / "deploy" / "ncloud" / "crypto" / "crypto.env.example").read_text()
     assert "CRYPTO_PAPER_ENABLED=false" in env and "CRYPTO_REPORTING_ENABLED=false" in env
     assert "API_KEY" not in env and "SECRET" not in env
+
+
+def test_second_paper_account_uses_explicit_root_and_config(tmp_path):
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[2]
+    cfg_path = repo / "examples" / "crypto-paper-tsmom30-config.json"
+    cfg = json.loads(cfg_path.read_text())
+    assert validate_config(cfg)["strategy"]["rule"] == "tsmom"
+    assert cfg["account_id"] != json.loads(
+        (repo / "examples" / "crypto-paper-config.json").read_text())["account_id"]
+    root = tmp_path / "b"
+    root.mkdir(mode=0o700)
+    env = {"CRYPTO_STORAGE_ROOT": "/nonexistent", "CRYPTO_CONFIG_FILE": "/nonexistent.json"}
+    assert main(["init", "--storage-root", str(root), "--config-file", str(cfg_path)], env) == 0
+    assert status(root)["steps_verified"] is True
+    unit = (repo / "deploy" / "ncloud" / "crypto" / "astral-crypto-paper-tsmom30.service").read_text()
+    assert "--storage-root /var/lib/astral-crypto-tsmom30" in unit
+    assert "dst=/var/lib/astral-crypto-tsmom30" in unit and "dst=/var/lib/astral-crypto," not in unit
+    assert "--name astral-crypto-paper-tsmom30" in unit
