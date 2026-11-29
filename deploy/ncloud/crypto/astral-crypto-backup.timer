@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily store backup at 01:00 UTC (10:00 KST)
+
+[Timer]
+OnCalendar=*-*-* 01:00:00 UTC
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
