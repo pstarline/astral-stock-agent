@@ -14,7 +14,18 @@ fi
 docker build --pull -f "$source_root/deploy/ncloud/Dockerfile" -t astral-crypto:reviewed "$source_root"
 install -m 0644 "$source_root/deploy/ncloud/crypto/astral-crypto-paper.service" /etc/systemd/system/astral-crypto-paper.service
 systemctl daemon-reload
+# Restart every running worker; one failure must not leave the others on the
+# old image. Planned restarts clear the crash-loop counter first, and a failed
+# start (e.g. container name still being removed) is retried once.
+failed=0
 for unit in astral-crypto-paper astral-crypto-paper-tsmom30 astral-crypto-testnet; do
-  if systemctl is-active --quiet "$unit"; then systemctl restart "$unit"; fi
+  systemctl is-enabled --quiet "$unit" 2>/dev/null || continue
+  systemctl reset-failed "$unit" 2>/dev/null || true
+  if ! systemctl restart "$unit"; then
+    sleep 10
+    systemctl reset-failed "$unit" 2>/dev/null || true
+    systemctl start "$unit" || { echo "RESTART FAILED: $unit" >&2; failed=1; }
+  fi
 done
+[ "$failed" -eq 0 ] || exit 1
 echo "Image rebuilt from $(git -C "$source_root" rev-parse --short HEAD)."

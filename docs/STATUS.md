@@ -7,6 +7,10 @@
 - worker `--storage-root/--config-file`로 추가 계정 실행, 경고 제목에 account_id 표기, 감시기 대상
   paper_tsmom30 추가, update-image가 세 Worker 모두 재시작, paper-tsmom30-setup.sh.
 - 비교 기준(사전 선언): 같은 기간 forward 성과의 수익·최대낙폭·체결 수·비용. 최소 수개월 누적 전엔 결론 없음.
+- 서버(사용자 출력): b5b5bb7 이미지 빌드 성공, update-image의 astral-crypto-paper 재시작 실패(원인 로그
+  미수집, 재시작 한도/이름 충돌 추정) → reset-failed·start로 복구, 세 Worker·감시 타이머 active, 계정 B
+  첫 구간 skipped_late·Telegram 수신. update-image: 활성화된 Worker 모두 reset-failed 후 재시작, 실패 시
+  10초 뒤 1회 재시도, 한 유닛 실패가 다른 유닛 재시작을 막지 않음.
 
 ## 최신 실행 — 전략 연구: 워크포워드·국면·4h·종목 확장 (2026-11-29, 연구 전용)
 
