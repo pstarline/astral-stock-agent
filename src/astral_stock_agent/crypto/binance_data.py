@@ -151,6 +151,28 @@ def validate_bars(bars, interval):
     return bars
 
 
+def clean_bars(bars, interval):
+    """RESEARCH ONLY: drop exchange-maintenance bars whose close_time does not
+    match the interval and accept the resulting gaps. Ordering and OHLC sanity
+    stay strict. Returns (bars, {"dropped": n, "gaps": n}). The Paper/Testnet
+    workers never use this; they refuse irregular data instead."""
+    step = INTERVAL_MS[interval]
+    kept, dropped, gaps = [], 0, 0
+    for bar in bars:
+        if bar.close_time != bar.open_time + step - 1:
+            dropped += 1
+            continue
+        if not (bar.low > 0 and bar.low <= min(bar.open, bar.close)
+                and bar.high >= max(bar.open, bar.close) and bar.volume >= 0):
+            raise BinanceDataError("validation", "OHLCV sanity")
+        if kept and bar.open_time <= kept[-1].open_time:
+            raise BinanceDataError("validation", "bars not strictly increasing")
+        if kept and bar.open_time != kept[-1].open_time + step:
+            gaps += 1
+        kept.append(bar)
+    return kept, {"dropped": dropped, "gaps": gaps}
+
+
 class PublicClient:
     """Minimal REST client. ``opener`` and ``sleep`` are injectable for tests."""
 
@@ -236,7 +258,8 @@ class PublicClient:
         return [Bar.from_kline(row) for row in data]
 
 
-def fetch_bars(client, symbol, interval, *, start_ms, server_time_ms, include_open=False):
+def fetch_bars(client, symbol, interval, *, start_ms, server_time_ms, include_open=False,
+               strict=True):
     """Paginate klines from ``start_ms``. Only closed bars (close_time <
     server time) are returned unless ``include_open``; the result is validated."""
     step = INTERVAL_MS[interval]
@@ -254,4 +277,4 @@ def fetch_bars(client, symbol, interval, *, start_ms, server_time_ms, include_op
             break
     if not include_open:
         bars = [b for b in bars if b.close_time < server_time_ms]
-    return validate_bars(bars, interval)
+    return validate_bars(bars, interval) if strict else clean_bars(bars, interval)[0]

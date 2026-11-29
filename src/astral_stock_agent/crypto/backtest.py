@@ -55,10 +55,13 @@ def run_backtest(spec, bars_by_symbol, rules, interval, *, initial_cash=Decimal(
             bar, prev = bars_by_symbol[s][i], bars_by_symbol[s][i - 1]
             opens[s] = bar.open
             signal = decisions[s][i - 1]
-            targets[s] = ZERO if signal is None else signal / len(symbols)
+            targets[s] = ZERO if signal is None else signal
             checks[s] = MarketCheck(0, None, prev.close / prev.open - 1)
         if not opens:
             continue
+        # Equal weight across symbols tradable at t (later listings join when
+        # they have a prior closed bar); avoids parking cash for unlisted pairs.
+        targets = {s: w / len(opens) for s, w in targets.items()}
         marks = {**last_close, **opens}
         equity = pf.equity(marks)
         if _utc_day(t) != day:
