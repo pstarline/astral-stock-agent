@@ -1,5 +1,14 @@
 # 개발 상태 — 2026-11-29 (한국 시간)
 
+## 최신 실행 — Testnet 지정가·취소 경로 (2026-11-29)
+
+- executor: submit_limit(GTC/IOC/FOK, 미체결 open도 신규 주문 차단), cancel(응답의 origClientOrderId로
+  원 주문 확인 — clientOrderId는 취소 요청 id; 거절·불명확 취소는 조회 대조로 판정, 그 사이 체결 반영).
+- testnet limit-smoke: 매수호가 -10% 지정가 → openOrders 확인·USDT 잠김 → 취소 → 잠김 해제·미체결 0.
+- 버그 수정: Decimal.normalize()가 정수 자리 가격/수량을 '5.4E+4'처럼 지수 표기 → 거래소 거절 위험.
+  주문 전송 문자열을 plain()으로 일반 소수 표기. 기존 BTC 소수 수량 주문은 영향 없었음.
+- 미검증: 서버 실측(사용자 실행 대기), 부분 체결 실측(Testnet 호가 깊이로 강제 어려움 — 단위 테스트만).
+
 ## 최신 실행 — tsmom30 비교용 두 번째 PAPER 계정 (2026-11-29)
 
 - 사용자 승인: 30일 시계열 모멘텀(tsmom30 v1, BTC+ETH 일봉, 가상 10000 USDT, 위험 설정은 sma50 계정과

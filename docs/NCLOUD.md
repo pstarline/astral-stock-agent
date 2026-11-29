@@ -38,8 +38,10 @@ sudo deploy/ncloud/crypto/testnet.sh setup
 sudo nano /etc/astral-crypto/testnet.env
 sudo deploy/ncloud/crypto/testnet.sh check
 sudo deploy/ncloud/crypto/testnet.sh smoke
+sudo deploy/ncloud/crypto/testnet.sh limit-smoke
 ```
 
+- limit-smoke: 매수호가 -10% 지정가 매수(미체결 유지) → 미체결 목록·USDT 잠김 확인 → 취소 → 잠김 해제 확인.
 - `update-image.sh`는 이미지 재빌드·유닛 갱신·PAPER 재시작만 하며 저장소/설정은 건드리지 않는다.
 - testnet.env에는 가상 자금 환경 키만 넣는다(실계좌 키 금지). `BINANCE_TEST_ENV=testnet`은
   testnet.binance.vision HMAC 키, `BINANCE_TEST_ENV=demo`는 demo.binance.com(Demo Trading) 키.

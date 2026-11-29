@@ -3,6 +3,7 @@
 #   sudo deploy/ncloud/crypto/testnet.sh setup        # one-time: dir, env file, ledger
 #   sudo deploy/ncloud/crypto/testnet.sh check        # keys, balances, clock skew
 #   sudo deploy/ncloud/crypto/testnet.sh smoke        # buy+sell ~20 USDT of BTCUSDT
+#   sudo deploy/ncloud/crypto/testnet.sh limit-smoke  # resting limit buy -> cancel
 #   sudo deploy/ncloud/crypto/testnet.sh reconcile    # resolve unknown orders
 #   sudo deploy/ncloud/crypto/testnet.sh worker-setup # one-time: daily TESTNET worker
 set -eu
@@ -37,10 +38,12 @@ elif [ "$cmd" = setup ]; then
   set -- init
 elif [ "$cmd" = smoke ]; then
   set -- smoke --symbol BTCUSDT --quote 20 --confirm-testnet
+elif [ "$cmd" = limit-smoke ]; then
+  set -- limit-smoke --symbol BTCUSDT --quote 20 --confirm-testnet
 elif [ "$cmd" = check ] || [ "$cmd" = reconcile ]; then
   set -- "$cmd"
 else
-  echo 'usage: testnet.sh setup|check|smoke|reconcile|worker-setup' >&2; exit 2
+  echo 'usage: testnet.sh setup|check|smoke|limit-smoke|reconcile|worker-setup' >&2; exit 2
 fi
 docker run --rm --pull=never --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
   --user=10001:10001 --memory=128m --tmpfs=/tmp:rw,noexec,nosuid,size=8m --env-file="$env" \

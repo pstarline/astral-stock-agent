@@ -117,6 +117,12 @@ class SignedClient:
             "symbol": symbol, "side": side, "type": "MARKET", "quantity": quantity,
             "newClientOrderId": client_id, "newOrderRespType": "FULL"}, sent_ms=sent_ms)
 
+    def new_limit_order(self, symbol, side, quantity, price, client_id, time_in_force, *, sent_ms):
+        return self.signed("POST", "/api/v3/order", {
+            "symbol": symbol, "side": side, "type": "LIMIT", "timeInForce": time_in_force,
+            "quantity": quantity, "price": price, "newClientOrderId": client_id,
+            "newOrderRespType": "FULL"}, sent_ms=sent_ms)
+
     def get_order(self, symbol, client_id):
         return self.signed("GET", "/api/v3/order",
                            {"symbol": symbol, "origClientOrderId": client_id})

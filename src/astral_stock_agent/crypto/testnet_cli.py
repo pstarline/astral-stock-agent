@@ -3,6 +3,7 @@
     python -m astral_stock_agent.crypto.testnet_cli init
     python -m astral_stock_agent.crypto.testnet_cli check
     python -m astral_stock_agent.crypto.testnet_cli smoke --symbol BTCUSDT --quote 20 --confirm-testnet
+    python -m astral_stock_agent.crypto.testnet_cli limit-smoke --confirm-testnet
     python -m astral_stock_agent.crypto.testnet_cli reconcile
 
 Env: BINANCE_TEST_ENV=testnet|demo (default testnet), BINANCE_TESTNET_API_KEY,
@@ -17,9 +18,9 @@ import os
 import sys
 import time
 
-from .binance_data import PublicClient
+from .binance_data import PublicClient, plain
 from .binance_signed import TEST_ENVIRONMENTS, OrderAPIError, SignedClient
-from .testnet_orders import Blocked, OrderLedger, TestnetExecutor, balances
+from .testnet_orders import Blocked, OrderLedger, TestnetExecutor, balance_detail, balances
 
 DEFAULT_ROOT = "/var/lib/astral-crypto-testnet"
 MAX_SMOKE_QUOTE = Decimal(100)
@@ -111,10 +112,48 @@ def smoke(environ, symbol, quote, *, opener=None, public=None, clock=_clock):
     return result
 
 
+def limit_smoke(environ, symbol, quote, *, client=None, public=None, clock=_clock):
+    """Resting LIMIT BUY 10% below the bid -> verify open -> cancel -> verify.
+    Checks the order appears in openOrders, USDT is locked while open and
+    released after cancel, and nothing executed."""
+    quote = Decimal(quote)
+    if not 0 < quote <= MAX_SMOKE_QUOTE:
+        raise ValueError("smoke quote must be in (0, 100] USDT")
+    market = public or PublicClient(TEST_ENVIRONMENTS[_environment(environ)])
+    rules = market.symbol_rules(symbol)
+    if rules.quote_asset != "USDT":
+        raise ValueError("USDT pairs only")
+    bid, _ = market.book_ticker(symbol)
+    price = rules.floor_price(bid * Decimal("0.9"))
+    qty = rules.floor_qty(quote / price)
+    problem = rules.check_order(qty, price)
+    if problem:
+        raise ValueError("limit smoke order invalid: " + problem)
+    client = client or _client(environ, None, clock)
+    executor = TestnetExecutor(client, _ledger(environ), clock_ms=clock)
+    free0, locked0 = balance_detail(client.account(), "USDT")
+    client_id = f"lmt-{clock() // 1000}-B"
+    state = executor.submit_limit(symbol, "BUY", qty, price, client_id, "GTC")
+    result = {"environment": _environment(environ), "limit_price": plain(price),
+              "placed": _summary(executor.ledger.get(client_id))}
+    if state == "open":
+        listed = [o.get("clientOrderId") for o in client.open_orders(symbol)]
+        result["listed_in_open_orders"] = client_id in listed
+        _, locked1 = balance_detail(client.account(), "USDT")
+        result["usdt_locked_while_open"] = str(locked1 - locked0)
+        executor.cancel(symbol, client_id)
+        result["after_cancel"] = _summary(executor.ledger.get(client_id))
+    free2, locked2 = balance_detail(client.account(), "USDT")
+    result["usdt_total_change"] = str((free2 + locked2) - (free0 + locked0))
+    result["usdt_locked_change"] = str(locked2 - locked0)
+    result["unresolved_orders"] = len(executor.ledger.unresolved())
+    return result
+
+
 def main(argv=None, environ=None):
     environ = os.environ if environ is None else environ
     p = argparse.ArgumentParser(prog="crypto-testnet")
-    p.add_argument("command", choices=("init", "check", "smoke", "reconcile"))
+    p.add_argument("command", choices=("init", "check", "smoke", "limit-smoke", "reconcile"))
     p.add_argument("--symbol", default="BTCUSDT")
     p.add_argument("--quote", default="20")
     p.add_argument("--confirm-testnet", action="store_true")
@@ -135,7 +174,8 @@ def main(argv=None, environ=None):
             if not a.confirm_testnet:
                 print("add --confirm-testnet to place virtual testnet orders", file=sys.stderr)
                 return 2
-            out = smoke(environ, a.symbol, a.quote)
+            run = limit_smoke if a.command == "limit-smoke" else smoke
+            out = run(environ, a.symbol, a.quote)
     except (OrderAPIError, Blocked, ValueError) as error:
         print(json.dumps({"error": type(error).__name__, "detail": str(error)}))
         return 1

@@ -18,6 +18,7 @@ import re
 import sqlite3
 import stat
 
+from .binance_data import plain
 from .binance_signed import OrderAPIError
 
 NOT_PLACED_AFTER_MS = 120_000
@@ -125,7 +126,7 @@ class OrderLedger:
                     raise Blocked("unresolved order exists")
                 db.execute("INSERT INTO orders (client_id, symbol, side, qty, state, sent_ms, "
                            "updated_ms) VALUES (?,?,?,?,?,?,?)",
-                           (client_id, symbol, side, str(qty), "intent", sent_ms, sent_ms))
+                           (client_id, symbol, side, plain(qty), "intent", sent_ms, sent_ms))
                 self._event(db, client_id, sent_ms, "intent", f"{side} {qty}")
                 db.execute("COMMIT")
             except sqlite3.IntegrityError:
@@ -183,8 +184,10 @@ class TestnetExecutor:
     def __init__(self, client, ledger, *, clock_ms):
         self.client, self.ledger, self.clock_ms = client, ledger, clock_ms
 
-    def _apply(self, client_id, order):
-        if order.get("clientOrderId") not in (None, client_id):
+    def _apply(self, client_id, order, id_field="clientOrderId"):
+        # A cancel response carries the cancel request's id in clientOrderId and
+        # the original order's id in origClientOrderId (official docs).
+        if order.get(id_field) not in (None, client_id):
             raise LedgerError("exchange returned a different client order id")
         state = STATUS_MAP.get(order.get("status"))
         if state is None:
@@ -216,12 +219,40 @@ class TestnetExecutor:
     def submit_market(self, symbol, side, qty, client_id):
         """One MARKET order with write-ahead intent. Returns the final state
         ('filled', 'expired', 'rejected', 'open' or 'unknown')."""
+        return self._submit(symbol, side, qty, client_id, lambda sent_ms: self.client.new_market_order(
+            symbol, side, plain(qty), client_id, sent_ms=sent_ms))
+
+    def submit_limit(self, symbol, side, qty, price, client_id, time_in_force="GTC"):
+        """One LIMIT order (GTC/IOC/FOK) with write-ahead intent. A resting
+        order stays 'open' and — like any unresolved order — blocks new ones."""
+        if time_in_force not in ("GTC", "IOC", "FOK"):
+            raise ValueError("timeInForce must be GTC, IOC or FOK")
+        return self._submit(symbol, side, qty, client_id, lambda sent_ms: self.client.new_limit_order(
+            symbol, side, plain(qty), plain(price), client_id, time_in_force, sent_ms=sent_ms))
+
+    def cancel(self, symbol, client_id):
+        """Cancel an open order. Never assumes the outcome: a refused or
+        ambiguous cancel is followed by a status query (the order may have
+        filled meanwhile). Returns the ledger state afterwards."""
+        row = self.ledger.get(client_id)
+        if row is None or row["symbol"] != symbol:
+            raise LedgerError("unknown client order id")
+        if row["state"] != "open":
+            return row["state"]
+        try:
+            order = self.client.cancel_order(symbol, client_id)
+            self._apply(client_id, order, id_field="origClientOrderId")
+        except (OrderAPIError, LedgerError, KeyError):
+            self.reconcile()
+        return self.ledger.get(client_id)["state"]
+
+    def _submit(self, symbol, side, qty, client_id, send):
         if self.reconcile():
             raise Blocked("unresolved orders; new orders blocked until reconciled")
         sent_ms = self.clock_ms()
         self.ledger.record_intent(client_id, symbol, side, qty, sent_ms)
         try:
-            order = self.client.new_market_order(symbol, side, str(qty), client_id, sent_ms=sent_ms)
+            order = send(sent_ms)
         except OrderAPIError as error:
             if error.kind in ("rejected", "auth"):
                 self.ledger.update(client_id, self.clock_ms(), state="rejected",
@@ -236,6 +267,13 @@ class TestnetExecutor:
             self.ledger.update(client_id, self.clock_ms(), state="unknown",
                                error="response could not be applied")
             return "unknown"
+
+
+def balance_detail(account, asset):
+    for row in account.get("balances", []):
+        if row["asset"] == asset:
+            return Decimal(row["free"]), Decimal(row["locked"])
+    return Decimal(0), Decimal(0)
 
 
 def balances(account):

@@ -49,6 +49,16 @@ def _dec(value, field):
     return number
 
 
+def plain(value):
+    """Decimal -> plain decimal string for the exchange: never scientific
+    notation (str(Decimal('5.4E+4')) would be rejected), no trailing zeros."""
+    d = Decimal(str(value))
+    text = format(d, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
 @dataclass(frozen=True)
 class Bar:
     open_time: int  # ms since epoch, UTC
