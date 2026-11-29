@@ -70,6 +70,17 @@ systemctl list-timers astral-crypto-watchdog.timer --no-pager
 동작 신호 10분 이상 정지·halted·처리 시한 후 구간 미기록·전송 불명확 보고·긴급 정지·원장 읽기 불가를
 항목별 하루 1회 Telegram 경고. Worker 저장소는 읽기 전용 마운트, 재시작·주문·복구 없음.
 
+### 0-4. 두 번째 PAPER 계정 (tsmom30 비교, 가상 자금)
+
+```bash
+sudo deploy/ncloud/crypto/paper-tsmom30-setup.sh
+sudo systemctl enable --now astral-crypto-paper-tsmom30
+sudo docker exec astral-crypto-paper-tsmom30 python -m astral_stock_agent.crypto.worker status --storage-root /var/lib/astral-crypto-tsmom30
+```
+
+저장소 `/var/lib/astral-crypto-tsmom30`, 설정 `/etc/astral-crypto/paper-tsmom30-config.json`. 설치 스크립트가
+감시기 유닛도 갱신해 이 계정을 함께 감시한다. 운영 전략(sma50) 교체가 아니라 비교용 병행 운영이다.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.

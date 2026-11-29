@@ -28,7 +28,8 @@ from .report import kst
 
 STALE_MS = 10 * 60_000
 STEP_GRACE_MS = 10 * 60_000
-NAMES = {"paper": "모의매매(PAPER)", "testnet": "Testnet 실주문(TESTNET)"}
+NAMES = {"paper": "모의매매(PAPER) sma50", "paper_tsmom30": "모의매매(PAPER) tsmom30",
+         "testnet": "Testnet 실주문(TESTNET)"}
 
 
 def _ro(path):
@@ -124,7 +125,7 @@ def main(argv=None, environ=None):
     for item in a.target:
         name, _, path = item.partition("=")
         if name not in NAMES or not path.startswith("/"):
-            print("target must be paper=/abs/path or testnet=/abs/path", file=sys.stderr)
+            print("target must be <" + "|".join(NAMES) + ">=/abs/path", file=sys.stderr)
             return 2
         targets.append((name, path))
     sender = None

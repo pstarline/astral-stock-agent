@@ -126,7 +126,8 @@ class PaperWorker:
 
     def _alert(self, key, title, detail):
         return self._queue(f"crypto:{self.config['account_id']}:alert:{key}",
-                           render_alert(title, detail, now_ms=self.clock_ms(), mode=self.MODE))
+                           render_alert(f"{title} [{self.config['account_id']}]", detail,
+                                        now_ms=self.clock_ms(), mode=self.MODE))
 
     def _fetch(self, step, now):
         server = self.client.server_time()
@@ -377,6 +378,8 @@ def main(argv=None, environ=None):
     environ = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(prog="crypto-paper")
     parser.add_argument("command", choices=("init", "run", "status", "once"))
+    parser.add_argument("--storage-root", help="override the storage root (extra accounts)")
+    parser.add_argument("--config-file", help="override the config file (extra accounts)")
     parser.add_argument("--testnet", action="store_true",
                         help="use CRYPTO_TESTNET_* storage/config and require a testnet config")
     args = parser.parse_args(argv)
@@ -386,9 +389,13 @@ def main(argv=None, environ=None):
     prefix = "CRYPTO_TESTNET_" if args.testnet else "CRYPTO_"
     root = environ.get(prefix + "STORAGE_ROOT",
                        "/var/lib/astral-crypto-tn" if args.testnet else "/var/lib/astral-crypto")
+    if args.storage_root:
+        root = args.storage_root
     if args.command == "status":
         print(json.dumps(status(root), sort_keys=True))
         return 0
+    if args.config_file:
+        environ = {**environ, prefix + "CONFIG_FILE": args.config_file}
     config = load_config(environ, prefix)
     if (config["mode"] == "testnet") != args.testnet:
         print("config mode does not match --testnet flag", file=sys.stderr)
