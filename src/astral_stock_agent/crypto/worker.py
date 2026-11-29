@@ -57,8 +57,9 @@ def validate_config(config):
         raise ConfigError("unknown mode")
     if config["mode"] not in IMPLEMENTED_MODES:
         raise ConfigError(f"mode {config['mode']} is not implemented and needs user approval")
-    if not isinstance(config["account_id"], str) or not config["account_id"].startswith("paper-"):
-        raise ConfigError("paper account_id must start with 'paper-'")
+    prefix = config["mode"] + "-"
+    if not isinstance(config["account_id"], str) or not config["account_id"].startswith(prefix):
+        raise ConfigError(f"{config['mode']} account_id must start with '{prefix}'")
     syms = config["symbols"]
     if (not isinstance(syms, list) or not 1 <= len(syms) <= 20 or len(set(syms)) != len(syms)
             or not all(isinstance(s, str) and s.isalnum() and s.isupper() for s in syms)):
@@ -90,9 +91,13 @@ def _utc_day_start(ms):
 
 
 class PaperWorker:
+    MODE = "paper"
+
     def __init__(self, root, config, *, client=None, clock_ms=None, sender=None):
         self.root = Path(root)
         self.config = validate_config(config)
+        if config["mode"] != self.MODE:
+            raise ConfigError(f"{type(self).__name__} runs only {self.MODE} configs")
         self.store = PaperStore(self.root / "crypto_paper.sqlite", config=config)
         self.outbox = Outbox(self.root / "outbox" / "reports.sqlite")
         self.client = client or PublicClient()
@@ -121,7 +126,7 @@ class PaperWorker:
 
     def _alert(self, key, title, detail):
         return self._queue(f"crypto:{self.config['account_id']}:alert:{key}",
-                           render_alert(title, detail, now_ms=self.clock_ms()))
+                           render_alert(title, detail, now_ms=self.clock_ms(), mode=self.MODE))
 
     def _fetch(self, step, now):
         server = self.client.server_time()
@@ -130,7 +135,7 @@ class PaperWorker:
         history = self.config["history_bars"]
         market = {}
         for sym in self.config["symbols"]:
-            rules = self.client.symbol_rules(sym)
+            rules = self._rules(sym)
             if rules.quote_asset != "USDT":
                 raise BinanceDataError("validation", "only USDT-quoted pairs are supported")
             bars = self.client.klines(sym, self.config["interval"],
@@ -138,10 +143,31 @@ class PaperWorker:
             validate_bars(bars, self.config["interval"])
             if len(bars) < 2 or bars[-1].open_time != step or bars[-2].open_time != step - self.step_ms:
                 raise BinanceDataError("stale", f"{sym} current bar not available yet")
-            bid, ask = self.client.book_ticker(sym)
+            bid, ask = self._book(sym)
             market[sym] = dict(rules=rules, closed=bars[:-1], bid=bid, ask=ask,
                                mid=(bid + ask) / 2, open=bars[-1].open, server=server)
         return market
+
+    # -- hooks overridden by the testnet worker ----------------------------
+    def _rules(self, symbol):
+        return self.client.symbol_rules(symbol)
+
+    def _book(self, symbol):
+        return self.client.book_ticker(symbol)
+
+    def _before_trade(self, step, head, pf):
+        """Return (status_override or None, alerts)."""
+        return None, []
+
+    def _execute(self, pf, intents, market, rules, fee, slip, step):
+        """Fill intents; returns (portfolio, fill dicts, unresolved?)."""
+        fills = []
+        for intent in intents:
+            ref = market[intent.symbol]["ask" if intent.side == "BUY" else "bid"]
+            fill = pf.apply(intent, open_price=ref, base_asset=rules[intent.symbol].base_asset,
+                            fee_rate=fee, slippage_bps=slip)
+            fills.append(fill.to_dict())
+        return pf, fills, False
 
     # -- main step ---------------------------------------------------------
     def tick(self):
@@ -185,13 +211,13 @@ class PaperWorker:
         except Exception:
             pass
         day = datetime.fromtimestamp(now / 1000, timezone.utc).date().isoformat()
-        self._alert(f"halt:{code}:{day}", "모의매매 Worker가 안전을 위해 거래를 중단했습니다.",
+        self._alert(f"halt:{code}:{day}", f"{self.MODE.upper()} Worker가 안전을 위해 거래를 중단했습니다.",
                     f"단계: {code}. 원장은 수정하지 않았습니다. 운영자 확인 후 재시작이 필요합니다.")
         return {"status": "halted", "code": code}
 
     def _base_record(self, step, head, status):
         spec = self.config["strategy"]
-        return {"step_ms": step, "status": status, "mode": "paper",
+        return {"step_ms": step, "status": status, "mode": self.MODE,
                 "account_id": self.config["account_id"],
                 "strategy": {"id": spec["id"], "version": spec["version"], "hash": spec_hash(spec)},
                 "fills": [], "skipped": [], "signals": {}, "targets": {}}
@@ -220,6 +246,8 @@ class PaperWorker:
         fee, slip = Decimal(costs["fee_rate"]), Decimal(costs["slippage_bps"])
         pf = self._portfolio(head)
         marks = {s: m["mid"] for s, m in market.items()}
+        pre_status, alerts = self._before_trade(step, head, pf)
+        status_override = status_override or pre_status
         for s, p in pf.positions.items():
             if p.qty > 0 and s not in marks:
                 raise ValueError("held asset missing from configured symbols")
@@ -241,18 +269,15 @@ class PaperWorker:
                         day_start_equity=day_start, peak_equity=peak, checks=checks,
                         kill_switch=(self.root / "KILL").exists(), drawdown_latched=latched)
         rules = {s: m["rules"] for s, m in market.items()}
-        fills, skipped = [], []
+        fills, skipped, unresolved = [], [], False
         if status_override is None and not decision.halted:
             intents, skipped = plan_rebalance(pf, decision.targets, marks, rules,
                                               band=Decimal(self.config["rebalance_band"]),
                                               slippage_bps=slip, fee_rate=fee)
-            for intent in intents:
-                ref = market[intent.symbol]["ask" if intent.side == "BUY" else "bid"]
-                fill = pf.apply(intent, open_price=ref, base_asset=rules[intent.symbol].base_asset,
-                                fee_rate=fee, slippage_bps=slip)
-                fills.append(fill.to_dict())
+            pf, fills, unresolved = self._execute(pf, intents, market, rules, fee, slip, step)
         equity_after = pf.equity(marks)
-        status = status_override or ("risk_halt" if decision.halted else
+        status = status_override or ("order_unresolved" if unresolved else
+                                     "risk_halt" if decision.halted else
                                      "traded" if fills else "no_trade")
         record = self._base_record(step, head, status)
         record.update(
@@ -268,10 +293,14 @@ class PaperWorker:
         meta = [("drawdown_latched", "true")] if decision.flatten and not latched else []
         if not self.store.commit_step(record, now_ms=now, meta_updates=meta):
             return {"status": "idle", "step_ms": step}
-        alerts = []
-        if status_override:
+        if status_override == "skipped_late":
             alerts.append("Worker 지연으로 이번 구간은 거래 없이 기록")
+        if unresolved:
+            alerts.append("응답이 불명확한 주문이 있어 거래소 조회 대조 전까지 신규 주문을 차단합니다")
         self._report(record, head, alerts=alerts)
+        if unresolved:
+            self._alert(f"order:{step}", "주문 상태가 불명확합니다.",
+                        "재주문하지 않고 매분 거래소에 조회합니다. 확인 전까지 신규 주문은 차단됩니다.")
         if decision.halted or (decision.flatten and not latched):
             self._alert(f"risk:{step}", "위험관리 정지 상태입니다.",
                         "; ".join(decision.reasons) or "긴급 정지")
@@ -292,17 +321,17 @@ class PaperWorker:
 
 # -- entry points --------------------------------------------------------------
 
-def load_config(environ):
-    if environ.get("CRYPTO_CONFIG_FILE"):
-        raw = Path(environ["CRYPTO_CONFIG_FILE"]).read_text()
+def load_config(environ, prefix="CRYPTO_"):
+    if environ.get(prefix + "CONFIG_FILE"):
+        raw = Path(environ[prefix + "CONFIG_FILE"]).read_text()
     else:
-        raw = environ.get("CRYPTO_CONFIG_JSON", "")
+        raw = environ.get(prefix + "CONFIG_JSON", "")
     if not raw or len(raw) > 100_000:
         raise ConfigError("CRYPTO_CONFIG_FILE or CRYPTO_CONFIG_JSON required")
     return validate_config(json.loads(raw))
 
 
-def initialize(root, config):
+def initialize(root, config, environment="testnet"):
     root = Path(root)
     validate_config(config)
     info = root.lstat()
@@ -313,7 +342,12 @@ def initialize(root, config):
     (root / "outbox").mkdir(mode=0o700)
     PaperStore(root / "crypto_paper.sqlite", config=config, create=True)
     Outbox(root / "outbox" / "reports.sqlite", create=True)
-    return {"initialized": True, "account_id": config["account_id"]}
+    out = {"initialized": True, "account_id": config["account_id"]}
+    if config["mode"] == "testnet":
+        from .testnet_orders import OrderLedger
+        OrderLedger(root / "testnet_orders.sqlite", create=True).bind_environment(environment)
+        out["environment"] = environment
+    return out
 
 
 def status(root):
@@ -322,6 +356,10 @@ def status(root):
     out = {"steps_verified": True, "drawdown_latched": store.meta("drawdown_latched"),
            "outbox": Outbox(Path(root) / "outbox" / "reports.sqlite", read_only=True).status_counts(),
            "kill_switch": (Path(root) / "KILL").exists()}
+    ledger_path = Path(root) / "testnet_orders.sqlite"
+    if ledger_path.exists():
+        from .testnet_orders import OrderLedger
+        out["unresolved_orders"] = len(OrderLedger(ledger_path).unresolved())
     if head:
         out.update(last_step_utc=datetime.fromtimestamp(head["step_ms"] / 1000, timezone.utc)
                    .isoformat(), last_status=head["status"], equity=head["equity"])
@@ -332,25 +370,37 @@ def main(argv=None, environ=None):
     environ = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(prog="crypto-paper")
     parser.add_argument("command", choices=("init", "run", "status", "once"))
+    parser.add_argument("--testnet", action="store_true",
+                        help="use CRYPTO_TESTNET_* storage/config and require a testnet config")
     args = parser.parse_args(argv)
     if environ.get("GITHUB_ACTIONS"):
         print("refused in CI", file=sys.stderr)
         return 2
-    root = environ.get("CRYPTO_STORAGE_ROOT", "/var/lib/astral-crypto")
+    prefix = "CRYPTO_TESTNET_" if args.testnet else "CRYPTO_"
+    root = environ.get(prefix + "STORAGE_ROOT",
+                       "/var/lib/astral-crypto-tn" if args.testnet else "/var/lib/astral-crypto")
     if args.command == "status":
         print(json.dumps(status(root), sort_keys=True))
         return 0
-    config = load_config(environ)
+    config = load_config(environ, prefix)
+    if (config["mode"] == "testnet") != args.testnet:
+        print("config mode does not match --testnet flag", file=sys.stderr)
+        return 2
     if args.command == "init":
-        print(json.dumps(initialize(root, config)))
+        print(json.dumps(initialize(root, config, environ.get("BINANCE_TEST_ENV", "testnet"))))
         return 0
-    if environ.get("CRYPTO_PAPER_ENABLED") != "true":
-        print(json.dumps({"status": "disabled"}))
+    flag = "CRYPTO_TESTNET_ENABLED" if config["mode"] == "testnet" else "CRYPTO_PAPER_ENABLED"
+    if environ.get(flag) != "true":
+        print(json.dumps({"status": "disabled", "flag": flag}))
         return 0
     sender = None
     if environ.get("CRYPTO_REPORTING_ENABLED") == "true":
         sender = Telegram(environ.get("TELEGRAM_BOT_TOKEN"), environ.get("TELEGRAM_CHAT_ID"))
-    worker = PaperWorker(root, config, sender=sender)
+    if config["mode"] == "testnet":
+        from .testnet_worker import build_testnet_worker
+        worker = build_testnet_worker(root, config, environ, sender=sender)
+    else:
+        worker = PaperWorker(root, config, sender=sender)
     if args.command == "once":
         print(json.dumps(worker.tick(), sort_keys=True))
         return 0

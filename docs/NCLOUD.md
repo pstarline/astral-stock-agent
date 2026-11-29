@@ -47,6 +47,18 @@ sudo deploy/ncloud/crypto/testnet.sh smoke
 - smoke는 BTCUSDT 약 20 USDT 시장가 매수 후 같은 수량 매도. 불명확 결과는 `unknown`으로 남고
   `testnet.sh reconcile`로 거래소 조회 대조 전까지 신규 주문이 차단된다. Testnet은 월 1회쯤 초기화된다.
 
+### 0-2. TESTNET Worker (매일 같은 전략으로 Testnet 실주문, PAPER와 별도)
+
+```bash
+sudo deploy/ncloud/crypto/testnet.sh worker-setup
+sudo systemctl enable --now astral-crypto-testnet
+sudo docker exec astral-crypto-testnet python -m astral_stock_agent.crypto.worker status --testnet
+```
+
+- 저장소 `/var/lib/astral-crypto-tn`, 설정 `/etc/astral-crypto/testnet-config.json`(예산 1000 USDT).
+- 포트폴리오는 거래소 확인 체결로만 계산. 거래소 잔고가 원장 보유·현금보다 적으면(초기화 등) 정지+경고.
+- 불명확 주문은 매분 조회 대조, 확인 전 신규 주문 차단. 긴급 정지: `sudo touch /var/lib/astral-crypto-tn/KILL`.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.

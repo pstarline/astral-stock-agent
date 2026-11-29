@@ -1,0 +1,24 @@
+[Unit]
+Description=Binance spot TESTNET worker (virtual-funds exchange orders; separate from PAPER)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/astral-crypto/testnet.env
+StartLimitIntervalSec=3600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+UMask=0077
+# Telegram settings come from crypto.env, testnet keys from testnet.env. Storage
+# and config use separate CRYPTO_TESTNET_* names, so no variable is overridden.
+ExecStart=/usr/bin/docker run --rm --pull=never --name astral-crypto-testnet --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001 --memory=256m --memory-swap=512m --tmpfs=/tmp:rw,noexec,nosuid,size=16m --log-driver=none --env-file=/etc/astral-crypto/crypto.env --env-file=/etc/astral-crypto/testnet.env -e CRYPTO_TESTNET_STORAGE_ROOT=/var/lib/astral-crypto-tn -e CRYPTO_TESTNET_CONFIG_FILE=/etc/astral-crypto/testnet-config.json -e CRYPTO_TESTNET_ENABLED=true --mount=type=bind,src=/etc/astral-crypto/testnet-config.json,dst=/etc/astral-crypto/testnet-config.json,readonly --mount=type=bind,src=/var/lib/astral-crypto-tn,dst=/var/lib/astral-crypto-tn astral-crypto:reviewed python -m astral_stock_agent.crypto.worker run --testnet
+ExecStop=/usr/bin/docker stop --time=25 astral-crypto-testnet
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=60
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
