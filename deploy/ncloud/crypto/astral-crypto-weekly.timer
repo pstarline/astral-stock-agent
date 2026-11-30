@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly performance report every Monday 00:20 UTC (09:20 KST)
+
+[Timer]
+OnCalendar=Mon *-*-* 00:20:00 UTC
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

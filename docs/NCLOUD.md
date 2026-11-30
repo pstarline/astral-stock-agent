@@ -112,6 +112,17 @@ API로 일관 사본, `manifest.json`에 파일별 sha256, 원장 해시체인 �
 백업 날짜 폴더의 해당 디렉터리를 `cp -a`로 복사 → `chown -R 10001:10001`, 디렉터리 0700·파일 0600 확인 →
 서비스 시작 → status로 체인 검증. 백업 이후 구간은 소급 생성되지 않고 skipped_late로 기록된다.
 
+### 0-7. 주간 성과 비교 (월요일 09:20 KST, 읽기 전용)
+
+```bash
+cd /root/astral-stock-agent && sudo deploy/ncloud/crypto/weekly-setup.sh
+sudo systemctl enable --now astral-crypto-weekly.timer
+sudo systemctl start astral-crypto-weekly.service; sudo journalctl -u astral-crypto-weekly -n 3 --no-pager
+```
+
+세 계정의 7일·시작 이후 수익/최대낙폭/체결/수수료/실현손익/생략 구간과 같은 기록 가격의 동일가중
+단순보유 비교. ISO 주당 1건. 최소 12주 전에는 전략 우열을 결론내지 않는다(사전 기준).
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.

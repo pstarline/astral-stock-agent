@@ -1,0 +1,14 @@
+[Unit]
+Description=Weekly side-by-side performance report of the crypto accounts (read-only)
+Requires=docker.service
+After=docker.service network-online.target
+ConditionPathExists=/etc/astral-crypto/crypto.env
+
+[Service]
+Type=oneshot
+UMask=0077
+# Account ledgers are mounted READ-ONLY; only the report's own outbox is writable.
+ExecStart=/usr/bin/docker run --rm --pull=never --name astral-crypto-weekly --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001 --memory=128m --tmpfs=/tmp:rw,noexec,nosuid,size=8m --log-driver=none --env-file=/etc/astral-crypto/crypto.env --mount=type=bind,src=/var/lib/astral-crypto,dst=/src/paper,readonly --mount=type=bind,src=/var/lib/astral-crypto-tsmom30,dst=/src/paper_tsmom30,readonly --mount=type=bind,src=/var/lib/astral-crypto-tn,dst=/src/testnet,readonly --mount=type=bind,src=/var/lib/astral-crypto-weekly,dst=/var/lib/astral-crypto-weekly astral-crypto:reviewed python -m astral_stock_agent.crypto.weekly_report --state /var/lib/astral-crypto-weekly --account paper=/src/paper --account paper_tsmom30=/src/paper_tsmom30 --account testnet=/src/testnet
+TimeoutStartSec=120
+StandardOutput=journal
+StandardError=journal
