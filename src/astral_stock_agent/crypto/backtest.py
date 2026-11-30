@@ -2,7 +2,8 @@
 
 Decision from bars closed up to T, fill at the open of the bar starting at T,
 fees in received asset, adverse slippage, exchange lot/notional filters. Equal
-signal weight per symbol (signal / N). Results are hypothetical research only.
+signal weight per tradable symbol (signal / N_t), times ``exposure`` (capital
+fraction the strategy may use; the rest stays cash). Hypothetical research only.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,7 +30,7 @@ def _utc_day(ms):
 
 def run_backtest(spec, bars_by_symbol, rules, interval, *, initial_cash=Decimal(10_000),
                  costs=CostModel(), limits=None, band=Decimal("0.05"),
-                 start_ms=None, end_ms=None):
+                 start_ms=None, end_ms=None, exposure=Decimal(1)):
     symbols = sorted(bars_by_symbol)
     quote = {rules[s].quote_asset for s in symbols}
     if len(quote) != 1:
@@ -61,7 +62,7 @@ def run_backtest(spec, bars_by_symbol, rules, interval, *, initial_cash=Decimal(
             continue
         # Equal weight across symbols tradable at t (later listings join when
         # they have a prior closed bar); avoids parking cash for unlisted pairs.
-        targets = {s: w / len(opens) for s, w in targets.items()}
+        targets = {s: w / len(opens) * Decimal(exposure) for s, w in targets.items()}
         marks = {**last_close, **opens}
         equity = pf.equity(marks)
         if _utc_day(t) != day:
