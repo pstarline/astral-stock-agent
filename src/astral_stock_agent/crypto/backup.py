@@ -1,7 +1,7 @@
 """Daily consistent backup of operational stores (read-only sources).
 
     python -m astral_stock_agent.crypto.backup --dest DIR --target paper=/var/lib/astral-crypto ... [--init]
-    python -m astral_stock_agent.crypto.backup --dest DIR --verify 2026-11-30
+    python -m astral_stock_agent.crypto.backup --dest DIR --verify latest
 
 * SQLite files (detected by header) are copied with SQLite's online backup
   API, so a copy is consistent even while a worker writes; other regular files
@@ -126,17 +126,29 @@ def make_backup(targets, dest, *, now_ms):
 
 
 def prune(dest, keep=KEEP_DAYS):
-    days = sorted(p for p in Path(dest).iterdir()
-                  if p.is_dir() and not p.name.startswith(".") and len(p.name) == 10)
-    removed = []
-    for old in days[:-keep] if len(days) > keep else []:
-        shutil.rmtree(old)
-        removed.append(old.name)
+    days = published_days(dest)
+    removed = days[:-keep] if len(days) > keep else []
+    for name in removed:
+        shutil.rmtree(Path(dest) / name)
     return removed
 
 
+def published_days(dest):
+    return sorted(p.name for p in Path(dest).iterdir()
+                  if p.is_dir() and not p.name.startswith(".") and len(p.name) == 10)
+
+
 def verify(dest, day):
+    """Re-check one published day ('latest' = newest). Folder names are UTC dates."""
+    days = published_days(dest)
+    if day == "latest":
+        if not days:
+            return {"day": day, "ok": False, "problems": ["no published backup"], "available": []}
+        day = days[-1]
     day_dir = Path(dest) / day
+    if not (day_dir / "manifest.json").is_file():
+        return {"day": day, "ok": False, "problems": ["no published backup for this UTC date"],
+                "available": days[-KEEP_DAYS:]}
     manifest = json.loads((day_dir / "manifest.json").read_text())
     problems = []
     for entry in manifest["files"]:
@@ -160,7 +172,7 @@ def main(argv=None, environ=None):
     p.add_argument("--dest", required=True)
     p.add_argument("--target", action="append", default=[], help="name=/abs/path")
     p.add_argument("--init", action="store_true")
-    p.add_argument("--verify", metavar="YYYY-MM-DD")
+    p.add_argument("--verify", metavar="YYYY-MM-DD|latest", help="UTC date folder or 'latest'")
     a = p.parse_args(argv)
     if environ.get("GITHUB_ACTIONS"):
         print("refused in CI", file=sys.stderr)
