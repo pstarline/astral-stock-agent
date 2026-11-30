@@ -99,3 +99,12 @@ def test_shipped_backup_unit_mounts_every_source_read_only():
                             "/var/lib/astral"}
     assert all(ro == ",readonly" for ro in sources.values())
     assert "--target us_stock=/src/us_stock" in unit and "--dest /backup" in unit
+
+
+def test_verify_latest_and_missing_day_are_reported_not_raised(sources):
+    paper, legacy, dest = sources
+    assert verify(dest, "latest")["problems"] == ["no published backup"]
+    day = make_backup([("paper", str(paper))], dest, now_ms=NOW)["day"]
+    assert verify(dest, "latest")["ok"] is True and verify(dest, "latest")["day"] == day
+    missing = verify(dest, "1999-01-01")
+    assert missing["ok"] is False and missing["available"] == [day]

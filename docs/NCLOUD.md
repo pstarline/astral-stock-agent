@@ -106,7 +106,7 @@ sudo systemctl start astral-crypto-backup.service; sudo journalctl -u astral-cry
 API로 일관 사본, `manifest.json`에 파일별 sha256, 원장 해시체인 재검증 후 날짜 폴더로 원자 게시.
 같은 서버 디스크라 서버 손실에는 대비하지 못한다(외부 보관은 비용·승인 필요).
 
-검증: `sudo docker run --rm --pull=never --user=10001:10001 --mount=type=bind,src=/var/lib/astral-crypto-backup,dst=/backup,readonly astral-crypto:reviewed python -m astral_stock_agent.crypto.backup --dest /backup --verify 날짜`
+검증: `sudo docker run --rm --pull=never --user=10001:10001 --mount=type=bind,src=/var/lib/astral-crypto-backup,dst=/backup,readonly astral-crypto:reviewed python -m astral_stock_agent.crypto.backup --dest /backup --verify latest` (폴더명은 UTC 날짜)
 
 복구(수동, 운영자 판단): 해당 서비스 정지 → 현재 저장소를 지우지 말고 `mv`로 옆에 보존 →
 백업 날짜 폴더의 해당 디렉터리를 `cp -a`로 복사 → `chown -R 10001:10001`, 디렉터리 0700·파일 0600 확인 →
