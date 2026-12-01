@@ -46,7 +46,12 @@ def render_step(record, *, initial_cash, day_realized, base_assets, alerts=()):
         "",
         "시장(이번 구간 기준가):",
     ]
+    if record.get("universe"):
+        lines.insert(3, "거래 대상: " + ", ".join(x[:-4] if x.endswith("USDT") else x
+                                              for x in record["universe"]))
     for sym, m in sorted(record["market"].items()):
+        if m.get("stale"):
+            continue
         sig = record["signals"].get(sym)
         sig_ko = "자료부족" if sig is None else ("보유 신호" if Decimal(sig) > 0 else "현금 신호")
         lines.append(f"- {sym} {_m(m['mid'])} (직전 봉 종가 {_m(m['last_close'])}) · {sig_ko}")
