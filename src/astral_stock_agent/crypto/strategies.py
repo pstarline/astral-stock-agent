@@ -11,12 +11,14 @@ import math
 
 from .binance_data import INTERVAL_MS
 
-STRATEGIES = ("buy_hold", "sma_trend", "tsmom", "donchian")
+STRATEGIES = ("buy_hold", "sma_trend", "tsmom", "donchian", "ma_cross", "ma_ensemble")
 _PARAMS = {
     "buy_hold": set(),
     "sma_trend": {"window"},
     "tsmom": {"lookback"},
     "donchian": {"entry", "exit"},
+    "ma_cross": {"fast", "slow"},
+    "ma_ensemble": {"base"},  # windows base*(1,2,4,10,20) days, e.g. base 5 -> 5..100
 }
 _OPTIONAL = {"vol_target", "vol_window"}
 
@@ -67,6 +69,21 @@ def _raw(rule, params, closes, highs, lows):
         lb = params["lookback"]
         for i in range(lb, n):
             out[i] = 1.0 if closes[i] > closes[i - lb] else 0.0
+        return out
+    if rule == "ma_cross":
+        fast, slow = params["fast"], params["slow"]
+        if fast >= slow:
+            raise ValueError("ma_cross needs fast < slow")
+        for i in range(slow - 1, n):
+            out[i] = 1.0 if (sum(closes[i - fast + 1:i + 1]) / fast
+                             > sum(closes[i - slow + 1:i + 1]) / slow) else 0.0
+        return out
+    if rule == "ma_ensemble":
+        # graded exposure = share of moving averages the close is above
+        windows = [params["base"] * k for k in (1, 2, 4, 10, 20)]
+        for i in range(windows[-1] - 1, n):
+            votes = sum(closes[i] > sum(closes[i - w + 1:i + 1]) / w for w in windows)
+            out[i] = votes / len(windows)
         return out
     if rule == "donchian":
         entry, exit_ = params["entry"], params["exit"]
