@@ -18,7 +18,7 @@ systemctl daemon-reload
 # old image. Planned restarts clear the crash-loop counter first, and a failed
 # start (e.g. container name still being removed) is retried once.
 failed=0
-for unit in astral-crypto-paper astral-crypto-paper-tsmom30 astral-crypto-testnet; do
+for unit in astral-crypto-paper astral-crypto-paper-tsmom30 astral-crypto-paper-dynamic astral-crypto-testnet; do
   systemctl is-enabled --quiet "$unit" 2>/dev/null || continue
   systemctl reset-failed "$unit" 2>/dev/null || true
   if ! systemctl restart "$unit"; then

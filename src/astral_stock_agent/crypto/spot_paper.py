@@ -149,6 +149,8 @@ def plan_rebalance(portfolio, targets, prices, rules, *, band=Decimal("0.05"),
     intents, skipped, cash = [], [], portfolio.cash
     buys = []
     for symbol in sorted(set(targets) | set(current)):
+        if symbol not in rules:
+            continue  # no exchange rules this step (e.g. carried-forward dust): never trade it
         target = Decimal(targets.get(symbol, 0))
         now = current.get(symbol, ZERO)
         r, price = rules[symbol], prices[symbol]

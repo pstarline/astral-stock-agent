@@ -38,6 +38,7 @@ from .risk import MarketCheck, RiskLimits, gate
 from .spot_paper import SpotPortfolio, plan_rebalance
 from .store import PaperStore, StoreError, canonical
 from .strategies import decide, spec_hash, validate_spec
+from .universe import base_weights, dynamic_universe, load_snapshots
 
 CONFIG_FIELDS = {"mode", "account_id", "symbols", "interval", "initial_cash", "strategy",
                  "risk", "costs", "rebalance_band", "max_fill_delay_ms", "settle_ms",
@@ -50,9 +51,27 @@ class ConfigError(ValueError):
     pass
 
 
+UNIVERSE_FIELDS = {"mode", "source_dir", "max_alts", "alt_each_cap", "alt_total_cap"}
+
+
+def _validate_universe(config):
+    u = config["universe"]
+    if config["mode"] != "paper" or not isinstance(u, dict) or set(u) != UNIVERSE_FIELDS:
+        raise ConfigError("universe (paper only) needs: " + ", ".join(sorted(UNIVERSE_FIELDS)))
+    if u["mode"] != "dynamic" or not isinstance(u["source_dir"], str) or not u["source_dir"].startswith("/"):
+        raise ConfigError("universe mode must be dynamic with an absolute source_dir")
+    if type(u["max_alts"]) is not int or not 0 <= u["max_alts"] <= 5:
+        raise ConfigError("max_alts must be an int in [0, 5]")
+    if not (0 < Decimal(u["alt_each_cap"]) <= Decimal(u["alt_total_cap"]) < 1):
+        raise ConfigError("need 0 < alt_each_cap <= alt_total_cap < 1")
+
+
 def validate_config(config):
-    if set(config) != CONFIG_FIELDS:
-        raise ConfigError("config fields must be exactly: " + ", ".join(sorted(CONFIG_FIELDS)))
+    if not CONFIG_FIELDS <= set(config) or set(config) - CONFIG_FIELDS - {"universe"}:
+        raise ConfigError("config fields must be exactly: " + ", ".join(sorted(CONFIG_FIELDS))
+                          + " (+ optional universe)")
+    if "universe" in config:
+        _validate_universe(config)
     if config["mode"] not in MODES:
         raise ConfigError("unknown mode")
     if config["mode"] not in IMPLEMENTED_MODES:
@@ -107,6 +126,7 @@ class PaperWorker:
         self.step_ms = INTERVAL_MS[config["interval"]]
         self.halted = False
         self._failures = {}
+        self._plan = None
 
     # -- helpers -----------------------------------------------------------
     def _portfolio(self, head):
@@ -135,7 +155,7 @@ class PaperWorker:
             raise BinanceDataError("validation", "local clock differs from Binance server time")
         history = self.config["history_bars"]
         market = {}
-        for sym in self.config["symbols"]:
+        for sym in (self._plan["fetch"] if self._plan else self.config["symbols"]):
             rules = self._rules(sym)
             if rules.quote_asset != "USDT":
                 raise BinanceDataError("validation", "only USDT-quoted pairs are supported")
@@ -148,6 +168,33 @@ class PaperWorker:
             market[sym] = dict(rules=rules, closed=bars[:-1], bid=bid, ask=ask,
                                mid=(bid + ask) / 2, open=bars[-1].open, server=server)
         return market
+
+    def _universe_plan(self, step, head):
+        """Universe for this step plus which held symbols must still be priced.
+        Held symbols outside the universe are fetched (to be sold) unless their
+        last known value is below 1 USDT (fee dust): then the last price is
+        carried forward, flagged stale."""
+        core, u, note = list(self.config["symbols"]), self.config.get("universe"), None
+        universe = core
+        if u:
+            try:
+                universe = dynamic_universe(load_snapshots(u["source_dir"]), core=core,
+                                            max_alts=u["max_alts"], as_of_ms=step)
+            except (OSError, ValueError, KeyError, TypeError):
+                universe = list((head or {}).get("universe") or core)
+                note = "발굴 결과를 읽지 못해 직전 거래 대상을 유지했습니다"
+        pf = self._portfolio(head)
+        head_market = (head or {}).get("market", {})
+        fetch, dust = list(universe), {}
+        for sym, pos in sorted(pf.positions.items()):
+            if pos.qty <= 0 or sym in universe:
+                continue
+            mid = head_market.get(sym, {}).get("mid")
+            if mid is not None and pos.qty * Decimal(mid) < 1:
+                dust[sym] = {"mid": mid, "stale": True}
+            else:
+                fetch.append(sym)
+        return {"universe": universe, "fetch": fetch, "dust": dust, "note": note}
 
     # -- hooks overridden by the testnet worker ----------------------------
     def _rules(self, symbol):
@@ -186,6 +233,7 @@ class PaperWorker:
             return {"status": "waiting"}
         late = now - step > self.config["max_fill_delay_ms"]
         try:
+            self._plan = self._universe_plan(step, head)
             market = self._fetch(step, now)
         except BinanceDataError as error:
             if late:
@@ -246,8 +294,12 @@ class PaperWorker:
         costs = self.config["costs"]
         fee, slip = Decimal(costs["fee_rate"]), Decimal(costs["slippage_bps"])
         pf = self._portfolio(head)
+        plan = self._plan or {"universe": list(self.config["symbols"]), "dust": {}, "note": None}
         marks = {s: m["mid"] for s, m in market.items()}
+        marks.update({s: Decimal(d["mid"]) for s, d in plan["dust"].items()})
         pre_status, alerts = self._before_trade(step, head, pf)
+        if plan.get("note"):
+            alerts = [*alerts, plan["note"]]
         status_override = status_override or pre_status
         for s, p in pf.positions.items():
             if p.qty > 0 and s not in marks:
@@ -257,16 +309,23 @@ class PaperWorker:
         day_start = Decimal(head["day_start_equity"]) if same_day else equity
         peak = max(equity, Decimal(head["peak_equity"])) if head else equity
         signals, targets, checks = {}, {}, {}
-        n = len(self.config["symbols"])
+        u = self.config.get("universe")
+        if u:
+            weights = base_weights(plan["universe"], self.config["symbols"],
+                                   alt_each_cap=u["alt_each_cap"], alt_total_cap=u["alt_total_cap"])
+        else:
+            weights = {s: Decimal(1) / len(self.config["symbols"]) for s in plan["universe"]}
         for sym, m in market.items():
             sig = decide(self.config["strategy"], m["closed"], self.config["interval"])[-1]
             signals[sym] = None if sig is None else str(sig)
-            targets[sym] = Decimal(0) if sig is None else sig / n
+            # symbols held but no longer in the universe get target 0 (sold)
+            targets[sym] = Decimal(0) if sig is None else sig * weights.get(sym, Decimal(0))
             last = m["closed"][-1]
             spread = (m["ask"] - m["bid"]) / m["mid"] * 10_000
             checks[sym] = MarketCheck(abs(now - m["server"]), spread, last.close / last.open - 1)
         latched = self.store.meta("drawdown_latched") == "true"
-        decision = gate(targets, current=pf.weights(marks), limits=self.limits, equity=equity,
+        current = {s: w for s, w in pf.weights(marks).items() if s not in plan["dust"]}
+        decision = gate(targets, current=current, limits=self.limits, equity=equity,
                         day_start_equity=day_start, peak_equity=peak, checks=checks,
                         kill_switch=(self.root / "KILL").exists(), drawdown_latched=latched)
         rules = {s: m["rules"] for s, m in market.items()}
@@ -288,9 +347,11 @@ class PaperWorker:
             fills=fills, skipped=[list(x) for x in skipped],
             risk={"entries_blocked": decision.entries_blocked, "flatten": decision.flatten,
                   "halted": decision.halted, "reasons": list(decision.reasons)},
-            market={s: {"open": str(m["open"]), "bid": str(m["bid"]), "ask": str(m["ask"]),
-                        "mid": str(m["mid"]), "last_close": str(m["closed"][-1].close)}
-                    for s, m in market.items()})
+            universe=list(plan["universe"]),
+            market={**{s: {"open": str(m["open"]), "bid": str(m["bid"]), "ask": str(m["ask"]),
+                           "mid": str(m["mid"]), "last_close": str(m["closed"][-1].close)}
+                       for s, m in market.items()},
+                    **{s: dict(d) for s, d in plan["dust"].items()}})
         meta = [("drawdown_latched", "true")] if decision.flatten and not latched else []
         if not self.store.commit_step(record, now_ms=now, meta_updates=meta):
             return {"status": "idle", "step_ms": step}

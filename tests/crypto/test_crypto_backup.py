@@ -96,6 +96,7 @@ def test_shipped_backup_unit_mounts_every_source_read_only():
     assert set(sources) == {"/var/lib/astral-crypto", "/var/lib/astral-crypto-tsmom30",
                             "/var/lib/astral-crypto-tn", "/var/lib/astral-crypto-testnet",
                             "/var/lib/astral-crypto-watchdog", "/var/lib/astral-crypto-market",
+                            "/var/lib/astral-crypto-dynamic", "/var/lib/astral-crypto-discovery",
                             "/var/lib/astral"}
     assert all(ro == ",readonly" for ro in sources.values())
     assert "--target us_stock=/src/us_stock" in unit and "--dest /backup" in unit

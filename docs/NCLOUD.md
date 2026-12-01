@@ -135,6 +135,18 @@ sudo systemctl start astral-crypto-discovery.service; sudo journalctl -u astral-
 적용 성과(전체·최근 2년·보유 대비), BTC+ETH 포트폴리오 추가 시 Sharpe/낙폭 변화를 비용 포함으로 계산해
 '추가 검토 후보/제외(사유)'로 보고. CPU 0.5 제한. 편입은 별도 Paper 시험과 사용자 승인 대상.
 
+### 0-9. 세 번째 PAPER 계정 — 발굴 종목 동적 편입 (사용자 승인 2026-12-01, 가상 자금)
+
+```bash
+cd /root/astral-stock-agent && sudo deploy/ncloud/crypto/paper-dynamic-setup.sh
+sudo systemctl enable --now astral-crypto-paper-dynamic
+sudo docker exec astral-crypto-paper-dynamic python -m astral_stock_agent.crypto.worker status --storage-root /var/lib/astral-crypto-dynamic
+```
+
+거래 대상 = BTC·ETH + 발굴 '검토 후보' 2주 연속 종목(최대 3개, 2주 연속 탈락 시 매도). 알트 종목당 ≤25%,
+합계 ≤40%, 나머지 BTC·ETH. 규칙 sma50·위험 게이트 동일. 발굴 기록은 읽기 전용으로만 읽고, 그 시점 이전
+기록만 사용한다. 설치 스크립트가 감시기·주간 보고·백업 유닛을 갱신해 이 계정을 포함한다.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.

@@ -29,6 +29,7 @@ from .report import kst
 STALE_MS = 10 * 60_000
 STEP_GRACE_MS = 10 * 60_000
 NAMES = {"paper": "모의매매(PAPER) sma50", "paper_tsmom30": "모의매매(PAPER) tsmom30",
+         "paper_dynamic": "모의매매(PAPER) 동적 종목",
          "testnet": "Testnet 실주문(TESTNET)"}
 
 
