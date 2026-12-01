@@ -123,6 +123,18 @@ sudo systemctl start astral-crypto-weekly.service; sudo journalctl -u astral-cry
 세 계정의 7일·시작 이후 수익/최대낙폭/체결/수수료/실현손익/생략 구간과 같은 기록 가격의 동일가중
 단순보유 비교. ISO 주당 1건. 최소 12주 전에는 전략 우열을 결론내지 않는다(사전 기준).
 
+### 0-8. 주간 종목 발굴 (일요일 10:30 KST, 공개 데이터·자동 편입 없음)
+
+```bash
+cd /root/astral-stock-agent && sudo deploy/ncloud/crypto/discovery-setup.sh
+sudo systemctl enable --now astral-crypto-discovery.timer
+sudo systemctl start astral-crypto-discovery.service; sudo journalctl -u astral-crypto-discovery -n 3 --no-pager
+```
+
+시장 분석의 유동성 후보(BTC·ETH 제외 상위 10개)마다 추세·모멘텀·BTC 상관·변동성, 운영 규칙(sma50)
+적용 성과(전체·최근 2년·보유 대비), BTC+ETH 포트폴리오 추가 시 Sharpe/낙폭 변화를 비용 포함으로 계산해
+'추가 검토 후보/제외(사유)'로 보고. CPU 0.5 제한. 편입은 별도 Paper 시험과 사용자 승인 대상.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.

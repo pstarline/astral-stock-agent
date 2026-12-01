@@ -1,0 +1,15 @@
+[Unit]
+Description=Weekly pair discovery with evidence (public data, no orders, no universe changes)
+Requires=docker.service
+After=docker.service network-online.target
+ConditionPathExists=/etc/astral-crypto/crypto.env
+
+[Service]
+Type=oneshot
+UMask=0077
+# Small weekly research job: CPU-capped so the trading workers keep priority.
+ExecStart=/usr/bin/docker run --rm --pull=never --name astral-crypto-discovery --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001 --memory=256m --cpus=0.5 --tmpfs=/tmp:rw,noexec,nosuid,size=16m --log-driver=none --env-file=/etc/astral-crypto/crypto.env --mount=type=bind,src=/var/lib/astral-crypto-discovery,dst=/var/lib/astral-crypto-discovery astral-crypto:reviewed python -m astral_stock_agent.crypto.discovery --state /var/lib/astral-crypto-discovery
+Nice=10
+TimeoutStartSec=900
+StandardOutput=journal
+StandardError=journal
