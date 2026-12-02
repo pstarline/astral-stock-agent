@@ -24,7 +24,8 @@ from .report import kst
 
 DAY = 86_400_000
 STABLES = {"USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "EUR", "AEUR", "EURI", "USDE",
-           "PYUSD", "USD1", "RLUSD", "XUSD", "BFUSD", "USDS", "RWUSD", "U", "GBP", "TRY", "BRL"}
+           "PYUSD", "USD1", "RLUSD", "XUSD", "BFUSD", "USDS", "RWUSD", "U", "GBP", "TRY", "BRL",
+           "PAXG", "XAUT"}  # gold-pegged tokens are excluded with the stablecoins
 LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR")
 SCREEN = {"min_quote_volume": 10_000_000, "max_spread_bps": 10, "min_age_days": 365,
           "max_candidates": 15, "age_checks": 40}
@@ -67,10 +68,14 @@ def screen(client, now_ms, params=SCREEN):
     liquid = []
     for row in client.ticker_24h_all():
         sym = row.get("symbol", "")
-        if not sym.endswith("USDT"):
+        # Binance lists some pairs with non-ASCII names (e.g. CJK meme tokens); one such
+        # symbol makes a batched exchangeInfo request fail, so only A-Z/0-9 pairs qualify.
+        if not sym.endswith("USDT") or not (sym.isascii() and sym.isalnum() and sym.isupper()):
             excluded["not_usdt_or_not_trading"] += 1
         elif _f(row.get("quoteVolume", 0)) < params["min_quote_volume"]:
             excluded["low_volume"] += 1
+        elif params.get("max_quote_volume") and _f(row["quoteVolume"]) >= params["max_quote_volume"]:
+            excluded["above_range"] = excluded.get("above_range", 0) + 1  # small-cap track only
         else:
             liquid.append(row)
     info = {s["symbol"]: s for s in client.exchange_info_many([r["symbol"] for r in liquid])}

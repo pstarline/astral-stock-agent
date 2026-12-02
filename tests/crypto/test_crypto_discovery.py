@@ -112,3 +112,42 @@ def test_shipped_discovery_units():
     assert "--cpus=0.5" in unit and "testnet.env" not in unit and "/var/lib/astral-crypto," not in unit
     timer = (repo / "deploy" / "ncloud" / "crypto" / "astral-crypto-discovery.timer").read_text()
     assert "OnCalendar=Sun *-*-* 01:30:00 UTC" in timer
+
+
+def test_small_cap_track_is_separate_and_observation_only():
+    from astral_stock_agent.crypto.universe import dynamic_universe
+
+    class SmallClient(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.listing["SMLUSDT"] = NOW - 500 * DAY
+            self.data["SMLUSDT"] = series("SMLUSDT", self.listing["SMLUSDT"], 500)
+
+        def ticker_24h_all(self):
+            rows = super().ticker_24h_all()
+            for r in rows:
+                if r["symbol"] == "SMLUSDT":
+                    r["quoteVolume"] = "5000000"  # 5M USDT: small-cap range
+            return rows
+
+        def book_ticker_all(self):
+            rows = super().book_ticker_all()
+            for r in rows:
+                if r["symbol"] == "SMLUSDT":
+                    r.update(bidPrice="9.98", askPrice="10.00")  # ~20 bp: too wide for main, ok for small
+            return rows
+
+    snap = discover(SmallClient(), NOW)
+    assert "SMLUSDT" not in [r["symbol"] for r in snap["results"]]
+    small = snap["small_track"]
+    assert small["observation_only"] is True and small["slippage_bps"] == "30"
+    assert small["thresholds"]["min_history_days"] == 365
+    assert [r["symbol"] for r in small["results"]] == ["SMLUSDT"]
+    # the dynamic universe never sees the small track, even if it passes
+    small["results"][0]["status"] = "review"
+    snaps = [snap, {**snap, "generated_ms": NOW + 7 * DAY}]
+    assert "SMLUSDT" not in dynamic_universe(snaps, core=["BTCUSDT", "ETHUSDT"], max_alts=3,
+                                             as_of_ms=NOW + 7 * DAY)
+    body = render(snap)
+    assert "소형 종목 트랙 (관찰 전용·거래 안 함" in body and "SMLUSDT" in body
+    assert "슬리피지 0.3%" in body

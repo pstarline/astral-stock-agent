@@ -33,6 +33,7 @@ class FakeMarket:
             ticker("TINYUSDT", "1000"),
             ticker("HALTUSDT", "50000000"),
             ticker("ETHBTC", "9999", "0.03", "0.03", "0.03", "0"),
+            ticker("币安人生USDT", "50000000"),  # real-world non-ASCII pair: must be skipped
         ]
         self.info_calls = []
 
@@ -74,7 +75,8 @@ def test_screen_filters_and_only_queries_liquid_symbols():
     assert [c["symbol"] for c in out["candidates"]] == ["BTCUSDT"]
     ex = out["excluded"]
     assert ex["stablecoin"] == 1 and ex["too_new"] == 1 and ex["wide_spread"] == 1
-    assert ex["low_volume"] == 1 and ex["not_usdt_or_not_trading"] == 2  # ETHBTC + halted
+    assert ex["low_volume"] == 1 and ex["not_usdt_or_not_trading"] == 3  # ETHBTC, non-ASCII, halted
+    assert all(sym.isascii() for call in m.info_calls for sym in call)
     assert "TINYUSDT" not in m.info_calls[0]  # exchangeInfo only for pre-filtered pairs
 
 
@@ -117,3 +119,8 @@ def test_shipped_market_units():
     assert "/var/lib/astral-crypto," not in unit and "testnet.env" not in unit  # no keys, no worker data
     timer = (repo / "deploy" / "ncloud" / "crypto" / "astral-crypto-market.timer").read_text()
     assert "OnCalendar=*-*-* 00:10:00 UTC" in timer and "Persistent=true" in timer
+
+
+def test_gold_pegged_tokens_are_excluded():
+    from astral_stock_agent.crypto.market_scan import STABLES
+    assert {"PAXG", "XAUT", "USDC"} <= STABLES
