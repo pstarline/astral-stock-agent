@@ -19,6 +19,7 @@ separate Paper trial approved by the user.
 """
 import argparse
 from datetime import datetime, timezone
+from decimal import Decimal
 import hashlib
 import json
 import math
@@ -39,6 +40,11 @@ RULE = {"id": "sma50", "version": 1, "rule": "sma_trend", "params": {"window": 5
 HOLD = {"id": "buy_hold", "version": 1, "rule": "buy_hold", "params": {}}
 HISTORY_START = "2019-01-01"
 MAX_CANDIDATES = 10
+# Small-cap OBSERVATION track (user-approved 2026-12-02, stage 1: report only, never
+# traded and never part of "results", which the dynamic universe reads).
+SMALL_SCREEN = {"min_quote_volume": 1_000_000, "max_quote_volume": 10_000_000,
+                "max_spread_bps": 30, "min_age_days": 180, "max_candidates": 10, "age_checks": 40}
+SMALL_COSTS = CostModel(slippage_bps=Decimal(30))
 THRESHOLDS = {"min_history_days": 730, "min_fit_sharpe": 0.7, "min_recent_sharpe": 0.5,
               "max_corr_btc": 0.9, "min_portfolio_sharpe_delta": 0.05}
 
@@ -122,14 +128,7 @@ def classify(prof, fit, delta, t=THRESHOLDS):
     return ("review" if not reasons else "excluded"), reasons
 
 
-def discover(client, now_ms, *, max_candidates=MAX_CANDIDATES):
-    server = client.server_time()
-    start = int(datetime.fromisoformat(HISTORY_START).replace(tzinfo=timezone.utc).timestamp() * 1000)
-    scan = screen(client, now_ms)
-    pool = [c["symbol"] for c in scan["candidates"] if c["symbol"] not in BASE][:max_candidates]
-    rules = {s: client.symbol_rules(s) for s in (*BASE, *pool)}
-    base_bars = {s: fetch_bars(client, s, "1d", start_ms=start, server_time_ms=server, strict=False)
-                 for s in BASE}
+def _evaluate(client, pool, base_bars, rules, *, start, server, now_ms, costs, thresholds):
     results = []
     for sym in pool:
         bars = fetch_bars(client, sym, "1d", start_ms=start, server_time_ms=server, strict=False)
@@ -137,15 +136,42 @@ def discover(client, now_ms, *, max_candidates=MAX_CANDIDATES):
             results.append({"symbol": sym, "status": "excluded", "reasons": ["이력 부족(120일 미만)"]})
             continue
         prof = profile(bars, base_bars["BTCUSDT"])
-        fit = strategy_fit(sym, bars, rules[sym], now_ms)
-        delta = portfolio_delta(sym, bars, base_bars, rules)
-        status, reasons = classify(prof, fit, delta)
+        fit = strategy_fit(sym, bars, rules[sym], now_ms, costs)
+        delta = portfolio_delta(sym, bars, base_bars, rules, costs)
+        status, reasons = classify(prof, fit, delta, thresholds)
         results.append({"symbol": sym, "status": status, "reasons": reasons, "profile": prof,
                         "fit": fit, "portfolio": delta})
     order = {"review": 0, "excluded": 1}
     results.sort(key=lambda r: (order[r["status"]], -((r.get("fit") or {}).get("sharpe") or -9)))
-    return {"schema": "discovery-v1", "generated_ms": now_ms, "rule": RULE["id"],
+    return results
+
+
+def discover(client, now_ms, *, max_candidates=MAX_CANDIDATES, small_track=True):
+    server = client.server_time()
+    start = int(datetime.fromisoformat(HISTORY_START).replace(tzinfo=timezone.utc).timestamp() * 1000)
+    scan = screen(client, now_ms)
+    pool = [c["symbol"] for c in scan["candidates"] if c["symbol"] not in BASE][:max_candidates]
+    small_pool = []
+    if small_track:
+        small_scan = screen(client, now_ms, SMALL_SCREEN)
+        small_pool = [c["symbol"] for c in small_scan["candidates"]
+                      if c["symbol"] not in BASE and c["symbol"] not in pool][:SMALL_SCREEN["max_candidates"]]
+    rules = {s: client.symbol_rules(s) for s in (*BASE, *pool, *small_pool)}
+    base_bars = {s: fetch_bars(client, s, "1d", start_ms=start, server_time_ms=server, strict=False)
+                 for s in BASE}
+    common = dict(start=start, server=server, now_ms=now_ms)
+    results = _evaluate(client, pool, base_bars, rules, costs=CostModel(), thresholds=THRESHOLDS,
+                        **common)
+    snap = {"schema": "discovery-v1", "generated_ms": now_ms, "rule": RULE["id"],
             "thresholds": THRESHOLDS, "results": results}
+    if small_track:
+        small_t = {**THRESHOLDS, "min_history_days": 365}
+        snap["small_track"] = {
+            "observation_only": True, "screen": SMALL_SCREEN, "thresholds": small_t,
+            "slippage_bps": str(SMALL_COSTS.slippage_bps),
+            "results": _evaluate(client, small_pool, base_bars, rules, costs=SMALL_COSTS,
+                                 thresholds=small_t, **common)}
+    return snap
 
 
 def _p(x):
@@ -166,6 +192,19 @@ def render(snap):
     for r in snap["results"]:
         if r["status"] == "excluded":
             lines.append(f"- {r['symbol']}: {'; '.join(r['reasons'][:2])}")
+    small = snap.get("small_track")
+    if small:
+        sr = small["results"]
+        passed = [r for r in sr if r["status"] == "review"]
+        lines += ["", f"소형 종목 트랙 (관찰 전용·거래 안 함 · 거래대금 1~10M USDT, 슬리피지 "
+                      f"{float(small['slippage_bps']) / 100:.1f}% 가정): 평가 {len(sr)}개 · 기준 통과 {len(passed)}개"]
+        for r in passed:
+            f, d = r["fit"], r["portfolio"]
+            lines.append(f"- {r['symbol']}: 전략 Sharpe {f['sharpe']} (보유 {f['hold_sharpe']}), 최근2년 "
+                         f"{f['recent_2y_sharpe']}, 포트폴리오 {d['base_sharpe']}→{d['with_sharpe']}")
+        failed = [r["symbol"].replace("USDT", "") for r in sr if r["status"] != "review"]
+        if failed:
+            lines.append("- 미달: " + ", ".join(failed))
     lines += ["", "※ 오늘 살아남은 종목만 평가한 결과라 생존 편향이 있습니다. 자동 편입하지 않으며, "
                   "편입은 별도 Paper 시험과 사용자 승인이 필요합니다."]
     return "\n".join(lines)
