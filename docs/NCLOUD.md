@@ -147,6 +147,16 @@ sudo docker exec astral-crypto-paper-dynamic python -m astral_stock_agent.crypto
 합계 ≤40%, 나머지 BTC·ETH. 규칙 sma50·위험 게이트 동일. 발굴 기록은 읽기 전용으로만 읽고, 그 시점 이전
 기록만 사용한다. 설치 스크립트가 감시기·주간 보고·백업 유닛을 갱신해 이 계정을 포함한다.
 
+### 0-10. 네 번째 PAPER 계정 — 소형 종목 공격형 모멘텀 (사용자 승인 2026-12-03, 가상 1000 USDT)
+
+```bash
+cd /root/astral-stock-agent && sudo deploy/ncloud/crypto/paper-smallcap-setup.sh
+sudo systemctl enable --now astral-crypto-paper-smallcap
+```
+
+후보군 = 발굴 소형 트랙 종목(시점 기준). 월요일(UTC)마다 21일 수익률 상위 3개(수익 양수·20일선 위) 각 1/3 전액 투자,
+20일선 이탈 시 해당 종목만 매도. 일일 손실 15%·낙폭 60% 정리, 슬리피지 30bp. 보유하지 않은 후보의 시세 이상은 그 종목만 제외.
+
 사용자 2026-11-16 선택. 자체 엔진을 사용하며 Astral 회신/구독은 필요하지 않다.
 이 문서는 설치 준비이며 서버 생성·결제·실제 Paper 운영/Telegram 수신 증명이 아니다.
 Render 설정은 참고용으로 남기고 양쪽 Worker를 동시에 활성화하지 않는다.
