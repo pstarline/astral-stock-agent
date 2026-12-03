@@ -38,7 +38,8 @@ from .risk import MarketCheck, RiskLimits, gate
 from .spot_paper import SpotPortfolio, plan_rebalance
 from .store import PaperStore, StoreError, canonical
 from .strategies import decide, spec_hash, validate_spec
-from .universe import base_weights, dynamic_universe, load_snapshots
+from .universe import (base_weights, dynamic_universe, load_snapshots, momentum_selection,
+                       small_track_pool)
 
 CONFIG_FIELDS = {"mode", "account_id", "symbols", "interval", "initial_cash", "strategy",
                  "risk", "costs", "rebalance_band", "max_fill_delay_ms", "settle_ms",
@@ -52,14 +53,28 @@ class ConfigError(ValueError):
 
 
 UNIVERSE_FIELDS = {"mode", "source_dir", "max_alts", "alt_each_cap", "alt_total_cap"}
+MOMENTUM_FIELDS = {"mode", "source_dir", "top_k", "lookback_days", "trend_days"}
 
 
 def _validate_universe(config):
     u = config["universe"]
-    if config["mode"] != "paper" or not isinstance(u, dict) or set(u) != UNIVERSE_FIELDS:
-        raise ConfigError("universe (paper only) needs: " + ", ".join(sorted(UNIVERSE_FIELDS)))
-    if u["mode"] != "dynamic" or not isinstance(u["source_dir"], str) or not u["source_dir"].startswith("/"):
-        raise ConfigError("universe mode must be dynamic with an absolute source_dir")
+    if config["mode"] != "paper" or not isinstance(u, dict):
+        raise ConfigError("universe is for paper accounts only")
+    if not isinstance(u.get("source_dir"), str) or not u["source_dir"].startswith("/"):
+        raise ConfigError("universe needs an absolute source_dir")
+    if u.get("mode") == "small_momentum":
+        if set(u) != MOMENTUM_FIELDS:
+            raise ConfigError("small_momentum needs: " + ", ".join(sorted(MOMENTUM_FIELDS)))
+        if type(u["top_k"]) is not int or not 1 <= u["top_k"] <= 5:
+            raise ConfigError("top_k must be an int in [1, 5]")
+        for key in ("lookback_days", "trend_days"):
+            if type(u[key]) is not int or not 5 <= u[key] <= 90:
+                raise ConfigError(f"{key} must be an int in [5, 90]")
+        if config["history_bars"] <= max(u["lookback_days"], u["trend_days"]) + 1:
+            raise ConfigError("history_bars too short for the momentum lookback")
+        return
+    if u.get("mode") != "dynamic" or set(u) != UNIVERSE_FIELDS:
+        raise ConfigError("dynamic universe needs: " + ", ".join(sorted(UNIVERSE_FIELDS)))
     if type(u["max_alts"]) is not int or not 0 <= u["max_alts"] <= 5:
         raise ConfigError("max_alts must be an int in [0, 5]")
     if not (0 < Decimal(u["alt_each_cap"]) <= Decimal(u["alt_total_cap"]) < 1):
@@ -80,7 +95,8 @@ def validate_config(config):
     if not isinstance(config["account_id"], str) or not config["account_id"].startswith(prefix):
         raise ConfigError(f"{config['mode']} account_id must start with '{prefix}'")
     syms = config["symbols"]
-    if (not isinstance(syms, list) or not 1 <= len(syms) <= 20 or len(set(syms)) != len(syms)
+    min_syms = 0 if (config.get("universe") or {}).get("mode") == "small_momentum" else 1
+    if (not isinstance(syms, list) or not min_syms <= len(syms) <= 20 or len(set(syms)) != len(syms)
             or not all(isinstance(s, str) and s.isalnum() and s.isupper() for s in syms)):
         raise ConfigError("symbols must be 1-20 unique uppercase pairs")
     if config["interval"] not in INTERVAL_MS:
@@ -155,16 +171,27 @@ class PaperWorker:
             raise BinanceDataError("validation", "local clock differs from Binance server time")
         history = self.config["history_bars"]
         market = {}
+        optional = self._plan.get("optional", set()) if self._plan else set()
+        self._dropped = []
         for sym in (self._plan["fetch"] if self._plan else self.config["symbols"]):
-            rules = self._rules(sym)
-            if rules.quote_asset != "USDT":
-                raise BinanceDataError("validation", "only USDT-quoted pairs are supported")
-            bars = self.client.klines(sym, self.config["interval"],
-                                      start_ms=step - history * self.step_ms, limit=history + 1)
-            validate_bars(bars, self.config["interval"])
-            if len(bars) < 2 or bars[-1].open_time != step or bars[-2].open_time != step - self.step_ms:
-                raise BinanceDataError("stale", f"{sym} current bar not available yet")
-            bid, ask = self._book(sym)
+            try:
+                rules = self._rules(sym)
+                if rules.quote_asset != "USDT":
+                    raise BinanceDataError("validation", "only USDT-quoted pairs are supported")
+                bars = self.client.klines(sym, self.config["interval"],
+                                          start_ms=step - history * self.step_ms, limit=history + 1)
+                validate_bars(bars, self.config["interval"])
+                if (len(bars) < 2 or bars[-1].open_time != step
+                        or bars[-2].open_time != step - self.step_ms):
+                    raise BinanceDataError("stale", f"{sym} current bar not available yet")
+                bid, ask = self._book(sym)
+            except BinanceDataError as error:
+                # A not-held candidate with bad data is skipped for this step only;
+                # held symbols and fixed universes still fail the whole step.
+                if sym in optional and error.code in ("validation", "gap", "stale", "format"):
+                    self._dropped.append(sym)
+                    continue
+                raise
             market[sym] = dict(rules=rules, closed=bars[:-1], bid=bid, ask=ask,
                                mid=(bid + ask) / 2, open=bars[-1].open, server=server)
         return market
@@ -178,8 +205,14 @@ class PaperWorker:
         universe = core
         if u:
             try:
-                universe = dynamic_universe(load_snapshots(u["source_dir"]), core=core,
-                                            max_alts=u["max_alts"], as_of_ms=step)
+                snaps = load_snapshots(u["source_dir"])
+                if u["mode"] == "small_momentum":
+                    pool = small_track_pool(snaps, as_of_ms=step)
+                    previous = [s for s in (head or {}).get("selection", []) if s not in pool]
+                    universe = pool + previous
+                else:
+                    universe = dynamic_universe(snaps, core=core, max_alts=u["max_alts"],
+                                                as_of_ms=step)
             except (OSError, ValueError, KeyError, TypeError):
                 universe = list((head or {}).get("universe") or core)
                 note = "발굴 결과를 읽지 못해 직전 거래 대상을 유지했습니다"
@@ -194,7 +227,11 @@ class PaperWorker:
                 dust[sym] = {"mid": mid, "stale": True}
             else:
                 fetch.append(sym)
-        return {"universe": universe, "fetch": fetch, "dust": dust, "note": note}
+        optional = set()
+        if u and u["mode"] == "small_momentum":
+            optional = {s for s in universe if pf.position(s).qty <= 0}
+        return {"universe": universe, "fetch": fetch, "dust": dust, "note": note,
+                "optional": optional}
 
     # -- hooks overridden by the testnet worker ----------------------------
     def _rules(self, symbol):
@@ -300,6 +337,10 @@ class PaperWorker:
         pre_status, alerts = self._before_trade(step, head, pf)
         if plan.get("note"):
             alerts = [*alerts, plan["note"]]
+        dropped = getattr(self, "_dropped", [])
+        if dropped:
+            alerts = [*alerts, "시세 이상으로 이번 구간 후보에서 제외: "
+                      + ", ".join(x[:-4] for x in dropped)]
         status_override = status_override or pre_status
         for s, p in pf.positions.items():
             if p.qty > 0 and s not in marks:
@@ -310,13 +351,26 @@ class PaperWorker:
         peak = max(equity, Decimal(head["peak_equity"])) if head else equity
         signals, targets, checks = {}, {}, {}
         u = self.config.get("universe")
-        if u:
+        selection = None
+        if u and u["mode"] == "small_momentum":
+            closes = {s: [float(b.close) for b in m["closed"]] for s, m in market.items()
+                      if s in plan["universe"]}
+            rebalance = (head is None or "selection" not in head
+                         or datetime.fromtimestamp(step / 1000, timezone.utc).weekday() == 0)
+            selection = momentum_selection(closes, previous=(head or {}).get("selection", []),
+                                           rebalance=rebalance, top_k=u["top_k"],
+                                           lookback=u["lookback_days"], trend=u["trend_days"])
+            weights = {s: Decimal(1) / u["top_k"] for s in selection}
+        elif u:
             weights = base_weights(plan["universe"], self.config["symbols"],
                                    alt_each_cap=u["alt_each_cap"], alt_total_cap=u["alt_total_cap"])
         else:
             weights = {s: Decimal(1) / len(self.config["symbols"]) for s in plan["universe"]}
         for sym, m in market.items():
-            sig = decide(self.config["strategy"], m["closed"], self.config["interval"])[-1]
+            if selection is not None:  # cross-sectional pick replaces the per-asset rule
+                sig = Decimal(1) if sym in selection else Decimal(0)
+            else:
+                sig = decide(self.config["strategy"], m["closed"], self.config["interval"])[-1]
             signals[sym] = None if sig is None else str(sig)
             # symbols held but no longer in the universe get target 0 (sold)
             targets[sym] = Decimal(0) if sig is None else sig * weights.get(sym, Decimal(0))
@@ -348,6 +402,7 @@ class PaperWorker:
             risk={"entries_blocked": decision.entries_blocked, "flatten": decision.flatten,
                   "halted": decision.halted, "reasons": list(decision.reasons)},
             universe=list(plan["universe"]),
+            **({"selection": selection} if selection is not None else {}),
             market={**{s: {"open": str(m["open"]), "bid": str(m["bid"]), "ask": str(m["ask"]),
                            "mid": str(m["mid"]), "last_close": str(m["closed"][-1].close)}
                        for s, m in market.items()},

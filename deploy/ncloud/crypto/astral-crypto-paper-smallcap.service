@@ -1,0 +1,26 @@
+[Unit]
+Description=Binance spot PAPER worker D (aggressive small-cap momentum experiment; simulated funds)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/astral-crypto/crypto.env
+# Restart limits belong in [Unit] on systemd >= 230 (Ubuntu 24.04 warns otherwise).
+StartLimitIntervalSec=3600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+UMask=0077
+# Fourth PAPER account: candidates read (read-only) from the discovery small-cap track.
+# Steps are committed atomically and keyed by bar time, so a crash restart is
+# idempotent; missed bars are recorded as skipped, never filled retroactively.
+ExecStart=/usr/bin/docker run --rm --pull=never --name astral-crypto-paper-smallcap --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --user=10001:10001 --memory=256m --memory-swap=512m --tmpfs=/tmp:rw,noexec,nosuid,size=16m --log-driver=none --env-file=/etc/astral-crypto/crypto.env --mount=type=bind,src=/etc/astral-crypto/paper-smallcap-config.json,dst=/etc/astral-crypto/paper-smallcap-config.json,readonly --mount=type=bind,src=/var/lib/astral-crypto-smallcap,dst=/var/lib/astral-crypto-smallcap --mount=type=bind,src=/var/lib/astral-crypto-discovery,dst=/src/discovery,readonly astral-crypto:reviewed python -m astral_stock_agent.crypto.worker run --storage-root /var/lib/astral-crypto-smallcap --config-file /etc/astral-crypto/paper-smallcap-config.json
+ExecStop=/usr/bin/docker stop --time=25 astral-crypto-paper-smallcap
+TimeoutStopSec=40
+Restart=on-failure
+RestartSec=60
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

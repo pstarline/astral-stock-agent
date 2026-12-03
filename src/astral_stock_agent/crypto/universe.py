@@ -52,3 +52,43 @@ def base_weights(universe, core, *, alt_each_cap, alt_total_cap):
     core_in = [s for s in universe if s in core]
     core_w = (Decimal(1) - alt_w * k) / len(core_in)
     return {s: (core_w if s in core else alt_w) for s in universe}
+
+
+# -- small-cap momentum rotation (user-approved 2026-12-03, aggressive PAPER experiment) --
+
+def small_track_pool(snapshots, *, as_of_ms):
+    """Symbols evaluated in the small-cap track of the latest snapshot at or before
+    ``as_of_ms`` (point-in-time). Empty when no such snapshot exists."""
+    pool = []
+    for snap in snapshots:
+        if snap["generated_ms"] > as_of_ms:
+            break
+        track = snap.get("small_track")
+        if track is not None:
+            pool = [r["symbol"] for r in track["results"]]
+    return pool
+
+
+def _above_trend(closes, trend):
+    return len(closes) >= trend and closes[-1] > sum(closes[-trend:]) / trend
+
+
+def momentum_selection(closes, *, previous, rebalance, top_k, lookback, trend):
+    """Long-only cross-sectional momentum (after Liu-Tsyvinski-Wu 2022, whose
+    3-week crypto momentum was strongest; here long-only, top-k, no shorts).
+
+    On a rebalance day: the ``top_k`` symbols with the highest ``lookback``-day
+    return, counting only those with a positive return and a close above their
+    ``trend``-day average. On other days: keep the previous picks that are
+    still above their trend average (a broken trend exits; no replacement until
+    the next rebalance)."""
+    if rebalance:
+        scored = []
+        for sym, c in closes.items():
+            if len(c) <= max(lookback, trend):
+                continue
+            ret = c[-1] / c[-1 - lookback] - 1
+            if ret > 0 and _above_trend(c, trend):
+                scored.append((ret, sym))
+        return [sym for _, sym in sorted(scored, reverse=True)[:top_k]]
+    return [s for s in previous if s in closes and _above_trend(closes[s], trend)]

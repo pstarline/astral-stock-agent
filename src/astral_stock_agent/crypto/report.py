@@ -46,7 +46,10 @@ def render_step(record, *, initial_cash, day_realized, base_assets, alerts=()):
         "",
         "시장(이번 구간 기준가):",
     ]
-    if record.get("universe"):
+    if "selection" in record:
+        picks = ", ".join(x[:-4] for x in record["selection"]) or "없음(현금)"
+        lines.insert(3, f"모멘텀 선정: {picks} · 후보군 {len(record.get('universe') or [])}개")
+    elif record.get("universe"):
         lines.insert(3, "거래 대상: " + ", ".join(x[:-4] if x.endswith("USDT") else x
                                               for x in record["universe"]))
     for sym, m in sorted(record["market"].items()):

@@ -1,0 +1,41 @@
+{
+  "mode": "paper",
+  "account_id": "paper-binance-spot-smallcap-v1",
+  "symbols": [],
+  "interval": "1d",
+  "initial_cash": "1000",
+  "strategy": {
+    "id": "small_mom21",
+    "version": 1,
+    "rule": "tsmom",
+    "params": {
+      "lookback": 21
+    }
+  },
+  "risk": {
+    "label": "paper",
+    "max_asset_weight": "0.34",
+    "max_gross_exposure": "1",
+    "max_positions": 3,
+    "daily_loss_limit": "0.15",
+    "max_drawdown": "0.6",
+    "max_data_age_ms": 60000,
+    "max_spread_bps": 50,
+    "max_bar_move": "0.5"
+  },
+  "costs": {
+    "fee_rate": "0.001",
+    "slippage_bps": "30"
+  },
+  "rebalance_band": "0.05",
+  "max_fill_delay_ms": 1800000,
+  "settle_ms": 200000,
+  "history_bars": 60,
+  "universe": {
+    "mode": "small_momentum",
+    "source_dir": "/src/discovery",
+    "top_k": 3,
+    "lookback_days": 21,
+    "trend_days": 20
+  }
+}
