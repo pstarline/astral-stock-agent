@@ -27,8 +27,9 @@ from .binance_data import INTERVAL_MS
 from .report import kst
 
 STALE_MS = 10 * 60_000
+DISK_LIMIT = 0.85
 STEP_GRACE_MS = 10 * 60_000
-NAMES = {"paper": "모의매매(PAPER) sma50", "paper_tsmom30": "모의매매(PAPER) tsmom30",
+NAMES = {"host": "서버", "paper": "모의매매(PAPER) sma50", "paper_tsmom30": "모의매매(PAPER) tsmom30",
          "paper_dynamic": "모의매매(PAPER) 동적 종목",
          "paper_smallcap": "모의매매(PAPER) 소형 모멘텀",
          "testnet": "Testnet 실주문(TESTNET)"}
@@ -91,12 +92,32 @@ def check_target(name, root, now_ms):
     return problems
 
 
-def run(targets, state_dir, *, now_ms, sender):
+def disk_problem(path, limit=DISK_LIMIT, statvfs=os.statvfs):
+    """The bind-mounted state directory lives on the host's root filesystem, so
+    its usage is the server disk usage. A full disk stops ledger writes."""
+    try:
+        st = statvfs(path)
+    except OSError:
+        return "서버 디스크 사용량을 확인할 수 없습니다."
+    total = st.f_blocks * st.f_frsize
+    if not total:
+        return None
+    used = 1 - (st.f_bavail * st.f_frsize) / total
+    if used >= limit:
+        return (f"서버 디스크 사용률 {used * 100:.0f}% (경고 기준 {limit * 100:.0f}%). 가득 차면 원장 기록·"
+                "백업이 실패합니다. `sudo docker builder prune -af`로 빌드 캐시를 정리하세요.")
+    return None
+
+
+def run(targets, state_dir, *, now_ms, sender, statvfs=os.statvfs):
     outbox = Outbox(Path(state_dir) / "watchdog.sqlite")
     day = datetime.fromtimestamp(now_ms / 1000, timezone.utc).date().isoformat()
     sent = []
-    for name, root in targets:
-        for check, message in check_target(name, root, now_ms):
+    disk = disk_problem(state_dir, statvfs=statvfs)
+    checks = [("host", [("disk", disk)] if disk else [])]
+    checks += [(name, check_target(name, root, now_ms)) for name, root in targets]
+    for name, problems in checks:
+        for check, message in problems:
             key = f"watchdog:{name}:{check}:{day}"
             body = (f"[감시 경고 · {NAMES.get(name, name)}] {kst(now_ms)}\n{message}\n"
                     "※ 감시기는 읽기만 하며 재시작·주문·복구를 하지 않습니다.")

@@ -101,3 +101,29 @@ def test_shipped_watchdog_unit_mounts_workers_read_only():
 
 def test_watchdog_knows_second_paper_account(state, worker_root):
     assert main(["--state", str(state), "--target", f"paper_tsmom30={worker_root}"], {}) == 0
+
+
+def test_disk_usage_alert_once_per_day(worker_root, state):
+    from collections import namedtuple
+    from astral_stock_agent.crypto.watchdog import disk_problem
+    St = namedtuple("St", "f_blocks f_frsize f_bavail")
+    full = lambda path: St(1000, 4096, 100)    # 90% used
+    roomy = lambda path: St(1000, 4096, 600)   # 40% used
+    assert disk_problem("/x", statvfs=roomy) is None
+    assert "90%" in disk_problem("/x", statvfs=full)
+
+    class Sender:
+        sent = []
+
+        def send(self, body):
+            self.sent.append(body)
+            return str(len(self.sent))
+
+    s = Sender()
+    w, *_ = make(worker_root, STEP_NOW)
+    w.tick()
+    write_health(worker_root, STEP_NOW, "traded")
+    run([("paper", str(worker_root))], state, now_ms=STEP_NOW + 60_000, sender=s, statvfs=full)
+    run([("paper", str(worker_root))], state, now_ms=STEP_NOW + 600_000, sender=s, statvfs=full)
+    disk_alerts = [m for m in s.sent if "디스크" in m]
+    assert len(disk_alerts) == 1 and "[감시 경고 · 서버]" in disk_alerts[0]
