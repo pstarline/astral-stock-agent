@@ -12,6 +12,9 @@ if [ -n "$(git -C "$source_root" status --porcelain --untracked-files=normal)" ]
 fi
 [ -d /var/lib/astral-crypto ] || { echo 'PAPER install missing; run prepare-crypto.sh first.' >&2; exit 2; }
 docker build --pull -f "$source_root/deploy/ncloud/Dockerfile" -t astral-crypto:reviewed "$source_root"
+# Each rebuild leaves BuildKit cache behind (it filled the 10 GB disk to 93% once).
+docker builder prune -af >/dev/null 2>&1 || true
+docker image prune -f >/dev/null 2>&1 || true
 install -m 0644 "$source_root/deploy/ncloud/crypto/astral-crypto-paper.service" /etc/systemd/system/astral-crypto-paper.service
 systemctl daemon-reload
 # Restart every running worker; one failure must not leave the others on the
