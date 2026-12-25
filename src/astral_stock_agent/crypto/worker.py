@@ -35,7 +35,7 @@ from . import IMPLEMENTED_MODES, MODES
 from .binance_data import INTERVAL_MS, BinanceDataError, PublicClient, validate_bars
 from .report import render_alert, render_step
 from .risk import MarketCheck, RiskLimits, gate
-from .spot_paper import SpotPortfolio, plan_rebalance
+from .spot_paper import OrderIntent, SpotPortfolio, plan_rebalance
 from .store import PaperStore, StoreError, canonical
 from .strategies import decide, spec_hash, validate_spec
 from .universe import (base_weights, dynamic_universe, load_snapshots, momentum_selection,
@@ -246,9 +246,20 @@ class PaperWorker:
 
     def _execute(self, pf, intents, market, rules, fee, slip, step):
         """Fill intents; returns (portfolio, fill dicts, unresolved?)."""
-        fills = []
+        fills, self._exec_skipped = [], []
         for intent in intents:
             ref = market[intent.symbol]["ask" if intent.side == "BUY" else "bid"]
+            if intent.side == "BUY":
+                # Last line of defence: never let a sizing gap halt the account. Buy what
+                # the simulated cash affords, or skip the order and say why.
+                affordable = rules[intent.symbol].floor_qty(
+                    pf.cash * Decimal("0.999") / (ref * (1 + slip / Decimal(10_000))))
+                if affordable < intent.qty:
+                    problem = rules[intent.symbol].check_order(affordable, ref)
+                    if problem:
+                        self._exec_skipped.append((intent.symbol, "entry: insufficient cash"))
+                        continue
+                    intent = OrderIntent(intent.symbol, "BUY", affordable, intent.reason)
             fill = pf.apply(intent, open_price=ref, base_asset=rules[intent.symbol].base_asset,
                             fee_rate=fee, slippage_bps=slip)
             fills.append(fill.to_dict())
@@ -385,10 +396,13 @@ class PaperWorker:
         rules = {s: m["rules"] for s, m in market.items()}
         fills, skipped, unresolved = [], [], False
         if status_override is None and not decision.halted:
-            intents, skipped = plan_rebalance(pf, decision.targets, marks, rules,
-                                              band=Decimal(self.config["rebalance_band"]),
-                                              slippage_bps=slip, fee_rate=fee)
+            intents, skipped = plan_rebalance(
+                pf, decision.targets, marks, rules, band=Decimal(self.config["rebalance_band"]),
+                slippage_bps=slip, fee_rate=fee,
+                exec_prices={s: (m["bid"], m["ask"]) for s, m in market.items()})
+            self._exec_skipped = []
             pf, fills, unresolved = self._execute(pf, intents, market, rules, fee, slip, step)
+            skipped = [*skipped, *getattr(self, "_exec_skipped", [])]
         equity_after = pf.equity(marks)
         status = status_override or ("order_unresolved" if unresolved else
                                      "risk_halt" if decision.halted else

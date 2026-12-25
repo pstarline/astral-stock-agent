@@ -121,3 +121,57 @@ def test_shipped_smallcap_config_and_wiring():
                  "astral-crypto-backup.service"):
         assert "src=/var/lib/astral-crypto-smallcap" in (d / name).read_text()
     assert "astral-crypto-paper-smallcap" in (d / "update-image.sh").read_text()
+
+
+def test_all_in_buys_with_wide_spread_never_exceed_cash():
+    """Regression for the 2026-12-25 halt ('insufficient simulated cash')."""
+    from astral_stock_agent.crypto.binance_data import SymbolRules
+    from astral_stock_agent.crypto.spot_paper import SpotPortfolio, plan_rebalance
+    r = {s: SymbolRules(s, s[:-4], "USDT", "TRADING", True, D("0.0001"), D("0.1"), D("0.1"),
+                        D(10**9), D(5)) for s in ("AUSDT", "BUSDT", "CUSDT")}
+    mids = {s: D(1) for s in r}
+    books = {s: (D("0.996"), D("1.004")) for s in r}  # 80 bp spread
+    targets = {s: D(1) / 3 for s in r}
+    old, _ = plan_rebalance(SpotPortfolio("USDT", D(1000)), targets, mids, r, slippage_bps=30,
+                            fee_rate=D("0.001"))
+    pf = SpotPortfolio("USDT", D(1000))
+    with pytest.raises(ValueError):  # sizing at mid overspends at the ask: the old bug
+        for i in old:
+            pf.apply(i, open_price=books[i.symbol][1], base_asset=i.symbol[:-4],
+                     fee_rate=D("0.001"), slippage_bps=30)
+    new, _ = plan_rebalance(SpotPortfolio("USDT", D(1000)), targets, mids, r, slippage_bps=30,
+                            fee_rate=D("0.001"), exec_prices=books)
+    pf = SpotPortfolio("USDT", D(1000))
+    for i in new:
+        pf.apply(i, open_price=books[i.symbol][1], base_asset=i.symbol[:-4], fee_rate=D("0.001"),
+                 slippage_bps=30)
+    assert pf.cash >= 0 and len(new) == 3
+
+
+def test_worker_does_not_halt_on_wide_spread_all_in(tmp_path):
+    src = tmp_path / "discovery"
+    src.mkdir()
+    root = tmp_path / "small"
+    root.mkdir(mode=0o700)
+    cfg = small_config(src)
+    cfg["universe"] = {**cfg["universe"], "top_k": 3}
+    initialize(root, cfg)
+    now = T0 + 60 * DAY + 2 * 60_000
+    (src / "discovery-2026-W49.json").write_text(json.dumps({
+        "schema": "discovery-v1", "generated_ms": now - DAY, "results": [],
+        "small_track": {"results": [{"symbol": s, "status": "excluded"}
+                                    for s in ("FASTUSDT", "MIDUSDT", "SLOWUSDT")]}}))
+    clock = {"t": now}
+
+    class WideBook(MomentumClient):
+        def book_ticker(self, sym):
+            bid, ask = super().book_ticker(sym)
+            mid = (bid + ask) / 2
+            return mid * D("0.9976"), mid * D("1.0024")  # ~48 bp spread, inside the 50 bp limit
+
+    w = PaperWorker(root, cfg, client=WideBook(lambda: clock["t"]), clock_ms=lambda: clock["t"],
+                    sender=Sender())
+    result = w.tick()
+    assert result["status"] == "traded" and not w.halted
+    head = PaperStore(root / "crypto_paper.sqlite").verify_chain()
+    assert D(head["portfolio"]["cash"]) >= 0 and len(head["fills"]) == 3
