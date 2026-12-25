@@ -135,14 +135,25 @@ class SpotPortfolio:
 
 
 def plan_rebalance(portfolio, targets, prices, rules, *, band=Decimal("0.05"),
-                   slippage_bps=0, fee_rate=0):
+                   slippage_bps=0, fee_rate=0, exec_prices=None):
     """Turn target weights into exchange-valid intents; sells come first.
 
     A non-zero target is traded only when its weight differs by more than
     ``band`` (avoids fee churn). Moving to zero always sells what is sellable.
     Buys are sized from cash remaining after the planned sells. Returns
     (intents, skipped) where skipped lists (symbol, reason) for transparency.
+
+    ``exec_prices`` ({symbol: (bid, ask)}) are the prices fills will use:
+    sell proceeds are estimated at the bid and buys sized at the ask, so a
+    wide spread can never plan more spending than the cash available (an
+    all-in small-cap account halted on 2026-12-25 when buys were sized at mid).
     """
+    def sell_px(symbol):
+        return exec_prices[symbol][0] if exec_prices and symbol in exec_prices else prices[symbol]
+
+    def buy_px(symbol):
+        return exec_prices[symbol][1] if exec_prices and symbol in exec_prices else prices[symbol]
+
     equity = portfolio.equity(prices)
     current = portfolio.weights(prices)
     slip = Decimal(slippage_bps) / Decimal(10_000)
@@ -163,7 +174,7 @@ def plan_rebalance(portfolio, targets, prices, rules, *, band=Decimal("0.05"),
                 skipped.append((symbol, "exit: " + problem))
                 continue
             intents.append(OrderIntent(symbol, "SELL", qty, "exit"))
-            cash += qty * price * (1 - slip) * (1 - Decimal(fee_rate))
+            cash += qty * sell_px(symbol) * (1 - slip) * (1 - Decimal(fee_rate))
         elif abs(target - now) > band:
             delta = (target - now) * equity
             if delta < 0:
@@ -173,11 +184,11 @@ def plan_rebalance(portfolio, targets, prices, rules, *, band=Decimal("0.05"),
                     skipped.append((symbol, "reduce: " + problem))
                     continue
                 intents.append(OrderIntent(symbol, "SELL", qty, "reduce"))
-                cash += qty * price * (1 - slip) * (1 - Decimal(fee_rate))
+                cash += qty * sell_px(symbol) * (1 - slip) * (1 - Decimal(fee_rate))
             else:
                 buys.append((symbol, delta))
     for symbol, delta in buys:
-        r, price = rules[symbol], prices[symbol]
+        r, price = rules[symbol], buy_px(symbol)
         budget = min(delta, cash * Decimal("0.999"))
         qty = r.floor_qty(budget / (price * (1 + slip)))
         problem = r.check_order(qty, price)
